@@ -42,6 +42,7 @@ test('MCP remoto exige Bearer e expõe somente ferramentas de leitura', async ()
   const port = await listen(server);
   const url = new URL(`http://127.0.0.1:${port}/mcp`);
   let client;
+  let otherClient;
   try {
     const unauthorized = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
     assert.equal(unauthorized.status, 401);
@@ -76,7 +77,25 @@ test('MCP remoto exige Bearer e expõe somente ferramentas de leitura', async ()
     const vehicles = await client.callTool({ name: 'listar_veiculos', arguments: {} });
     assert.equal(vehicles.structuredContent.veiculos.length, 1);
     assert.equal(vehicles.structuredContent.veiculos[0].id, vehicle.id);
+
+    // Regressão de isolamento: clientes simultâneos nunca recebem dados alheios.
+    const otherToken = auth.createMcpToken(other.id, {
+      name: 'Outro usuário', scopes: ['gascost:fuel:read'], expiresInDays: 1,
+    }).token;
+    otherClient = new Client({ name: 'gascost-other-user', version: '1.0.0' });
+    await otherClient.connect(new StreamableHTTPClientTransport(url, {
+      requestInit: { headers: { Authorization: `Bearer ${otherToken}` } },
+    }));
+    await Promise.all(Array.from({ length: 8 }, async () => {
+      const [first, second] = await Promise.all([
+        client.callTool({ name: 'listar_veiculos', arguments: {} }),
+        otherClient.callTool({ name: 'listar_veiculos', arguments: {} }),
+      ]);
+      assert.deepEqual(first.structuredContent.veiculos.map(v => v.id), [vehicle.id]);
+      assert.deepEqual(second.structuredContent.veiculos.map(v => v.id), [otherVehicle.id]);
+    }));
   } finally {
+    if (otherClient) await otherClient.close();
     if (client) await client.close();
     await endpoint.close();
     await closeServer(server);
