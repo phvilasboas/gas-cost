@@ -171,6 +171,8 @@ async function serveStatic(urlPath, res) {
     '/assets/app-v10.js': '/app.js',
     '/assets/app-v11.js': '/app.js',
     '/assets/app-v12.js': '/app.js',
+    '/assets/app-v13.js': '/app.js',
+    '/assets/oauth-v2.js': '/oauth.js',
     '/assets/calculations-v3.js': '/calculations.js',
     '/assets/styles-v6.css': '/styles.css',
   };

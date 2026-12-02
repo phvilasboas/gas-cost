@@ -14,7 +14,7 @@ O painel inclui:
 - exportação em CSV e Excel, além do backup dos dados em JSON;
 - instalação no celular ou computador como aplicativo, com atalho para um novo abastecimento.
 
-## MCP remoto somente leitura
+## MCP remoto com permissões por usuário
 
 ### Conectar pelo ChatGPT (OAuth)
 
@@ -42,7 +42,11 @@ O GasCost disponibiliza um servidor MCP Streamable HTTP em:
 https://gascost.vilasboas.it/mcp
 ```
 
-Ele permite que clientes de IA consultem veículos, abastecimentos, resumos, ciclos de consumo, postos e manutenções. O MCP não possui ferramentas de criação, edição ou exclusão e não acessa senhas ou sessões.
+Ele permite que clientes de IA consultem veículos, abastecimentos, resumos, ciclos de consumo, postos e manutenções. Com autorização explícita `gascost:fuel:write`, também permite criar abastecimentos. Não permite editar ou excluir registros, nem acessar senhas ou sessões.
+
+Para escrita com token pessoal, marque **Cadastrar abastecimentos** ao criar um novo token em Perfil e MCP. Essa opção fica desmarcada por padrão. Para OAuth, solicite explicitamente `gascost:fuel:write` nos escopos e aprove o consentimento no GasCost. Conexões existentes precisam de uma nova autorização; renovar um token antigo não concede escrita. Sem escopos explícitos, OAuth permanece somente leitura.
+
+A ferramenta `registrar_abastecimento` exige veículo, data, combustível, litros, valor total, indicação de tanque completo e `idempotencyKey` UUID. Hora, hodômetro, posto e observação são opcionais. Confirme os dados com o usuário antes de gravar. Reutilize a mesma chave e os mesmos dados ao repetir uma solicitação por falha de rede; use nova chave apenas para um novo abastecimento. O banco impede duplicidade da mesma chave por usuário, inclusive após reiniciar o container. Chaves reutilizadas com dados diferentes são rejeitadas. Cada usuário só pode gravar nos próprios veículos.
 
 Cada usuário cria o próprio token em **Perfil e MCP**. O token é mostrado uma única vez, armazenado apenas como hash no SQLite e deve ser enviado pelo cliente MCP em todas as requisições:
 
@@ -60,6 +64,7 @@ Ferramentas disponíveis:
 - `analisar_consumo`
 - `analisar_postos`
 - `listar_manutencoes`
+- `registrar_abastecimento` (somente com `gascost:fuel:write`)
 
 Cada consulta aceita somente parâmetros validados, possui limites de resultados e é registrada no log sem gravar o conteúdo retornado. As permissões podem liberar separadamente combustível/análises e manutenções.
 

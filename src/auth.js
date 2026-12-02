@@ -11,7 +11,8 @@ async function boundedScrypt(...args) {
 }
 const SESSION_TTL_SECONDS = 60 * 60 * 24 * 7;
 const SCRYPT_OPTIONS = { N: 131072, r: 8, p: 1, maxmem: 256 * 1024 * 1024 };
-const MCP_SCOPES = ['gascost:fuel:read', 'gascost:maintenance:read'];
+const MCP_READ_SCOPES = ['gascost:fuel:read', 'gascost:maintenance:read'];
+const MCP_SCOPES = [...MCP_READ_SCOPES, 'gascost:fuel:write'];
 
 function normalizeUsername(value) {
   return String(value || '').trim().toLowerCase();
@@ -269,4 +270,4 @@ class AuthStore {
   close() { this.db.close(); }
 }
 
-module.exports = { AuthStore, hashPassword, verifyPassword, validateCredentials, SESSION_TTL_SECONDS, MCP_SCOPES };
+module.exports = { AuthStore, hashPassword, verifyPassword, validateCredentials, SESSION_TTL_SECONDS, MCP_SCOPES, MCP_READ_SCOPES };

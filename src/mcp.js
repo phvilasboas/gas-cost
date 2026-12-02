@@ -94,6 +94,33 @@ function buildMcpServer(store, timeZone, identity) {
   const { userId, scopes } = identity;
   const fuelAccess = scopes.includes('gascost:fuel:read');
   const maintenanceAccess = scopes.includes('gascost:maintenance:read');
+  const fuelWrite = scopes.includes('gascost:fuel:write');
+
+  if (fuelWrite) server.registerTool('registrar_abastecimento', {
+    title: 'Registrar abastecimento',
+    description: 'Cria um abastecimento no veículo do usuário autenticado. Confirme os dados com o usuário antes de enviar; não invente valores, hodômetro ou tanque completo. Gere um UUID idempotencyKey para cada novo lançamento e reutilize a mesma chave e dados ao repetir após falha de rede. Não edita nem exclui registros.',
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    inputSchema: z.object({
+      idempotencyKey: z.string().uuid().describe('UUID único do lançamento; reutilize ao repetir a mesma operação.'),
+      vehicleId: z.string().uuid().describe('ID retornado por listar_veiculos.'),
+      date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(value => { const date = new Date(`${value}T12:00:00Z`); return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value; }).describe('Data AAAA-MM-DD.'),
+      time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).optional().describe('Hora opcional HH:MM.'),
+      fuelType: z.enum(['Gasolina', 'Etanol', 'Diesel', 'GNV', 'Outro']),
+      liters: z.number().min(0.001).max(10000),
+      amount: z.number().min(0.01).max(1000000).describe('Valor total pago em reais, não preço por litro.'),
+      odometer: z.number().min(0).max(100000000).optional(),
+      fullTank: z.boolean().describe('true apenas se o usuário informou que completou o tanque.'),
+      station: z.string().max(80).optional(),
+      notes: z.string().max(240).optional(),
+    }).strict(),
+  }, async ({ idempotencyKey, ...input }) => {
+    audit('registrar_abastecimento', identity);
+    try {
+      const result = store.createFromMcp(userId, idempotencyKey, input);
+      console.info(JSON.stringify({ event: 'mcp_fuel_created', userId, entryId: result.abastecimento.id, created: result.criado }));
+      return toolResult(result);
+    } catch (error) { return toolError(error); }
+  });
 
   registerReadTool(server, identity, 'listar_veiculos', {
     title: 'Listar veículos',
@@ -240,7 +267,7 @@ function buildMcpServer(store, timeZone, identity) {
       mimeType: 'application/json',
       text: JSON.stringify({
         usuario: identity.username,
-        acesso: 'somente leitura e limitado ao proprietário do token',
+        acesso: fuelWrite ? 'leitura conforme permissões e cadastro de abastecimentos; limitado ao proprietário do token' : 'somente leitura e limitado ao proprietário do token',
         permissoes: scopes,
         dadosDisponiveis: [fuelAccess && 'veículos e abastecimentos', maintenanceAccess && 'manutenções'].filter(Boolean),
         dadosExcluidos: ['usuários', 'senhas', 'hashes de senha', 'sessões', 'tokens'],

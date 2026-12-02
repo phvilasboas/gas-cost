@@ -71,6 +71,7 @@ class FuelStore {
     this.db.exec(`
       PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;
       CREATE TABLE IF NOT EXISTS app_metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS mcp_fuel_requests (user_id INTEGER NOT NULL, request_key TEXT NOT NULL, payload TEXT NOT NULL, entry_id TEXT NOT NULL, PRIMARY KEY(user_id, request_key));
       CREATE TABLE IF NOT EXISTS vehicles (id TEXT PRIMARY KEY, user_id INTEGER, name TEXT NOT NULL, make TEXT NOT NULL DEFAULT '', model TEXT NOT NULL DEFAULT '', plate TEXT NOT NULL DEFAULT '', fuel_type TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT);
       CREATE TABLE IF NOT EXISTS fuel_entries (id TEXT PRIMARY KEY, vehicle_id TEXT NOT NULL REFERENCES vehicles(id) ON DELETE RESTRICT, date TEXT NOT NULL, time TEXT NOT NULL DEFAULT '', fuel_type TEXT NOT NULL, liters REAL NOT NULL, amount REAL NOT NULL, station TEXT NOT NULL DEFAULT '', notes TEXT NOT NULL DEFAULT '', odometer REAL, full_tank INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL, updated_at TEXT);
       CREATE TABLE IF NOT EXISTS maintenance (id TEXT PRIMARY KEY, vehicle_id TEXT NOT NULL REFERENCES vehicles(id) ON DELETE RESTRICT, category TEXT NOT NULL, description TEXT NOT NULL, date TEXT NOT NULL, odometer REAL, amount REAL, next_date TEXT NOT NULL DEFAULT '', next_odometer REAL, notes TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, updated_at TEXT);
@@ -170,6 +171,28 @@ class FuelStore {
     this.db.prepare(`INSERT INTO fuel_entries (id, vehicle_id, date, time, fuel_type, liters, amount, station, notes, odometer, full_tank, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
       .run(id, valid.vehicleId, valid.date, valid.time, valid.fuelType, valid.liters, valid.amount, valid.station, valid.notes, valid.odometer, valid.fullTank ? 1 : 0, now);
     return this.getEntry(ownerId, id);
+  }
+  createFromMcp(userId, requestKey, input) {
+    const ownerId = this.validUserId(userId);
+    if (!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(requestKey)) throw new Error('Informe uma chave de idempotência UUID.');
+    const valid = validateEntry(input);
+    if (!this.vehicleExists(ownerId, valid.vehicleId)) throw new Error('Veículo não encontrado.');
+    const payload = JSON.stringify(valid);
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      const previous = this.db.prepare('SELECT * FROM mcp_fuel_requests WHERE user_id = ? AND request_key = ?').get(ownerId, requestKey);
+      if (previous) {
+        if (previous.payload !== payload) throw new Error('Chave já usada com outros dados. Use uma nova chave apenas para um novo abastecimento.');
+        const entry = this.getEntry(ownerId, previous.entry_id);
+        if (!entry) throw new Error('Este lançamento já foi realizado e depois excluído. Não será recriado automaticamente.');
+        this.db.exec('COMMIT');
+        return { abastecimento: entry, criado: false };
+      }
+      const entry = this.create(ownerId, valid);
+      this.db.prepare('INSERT INTO mcp_fuel_requests VALUES (?, ?, ?, ?)').run(ownerId, requestKey, payload, entry.id);
+      this.db.exec('COMMIT');
+      return { abastecimento: entry, criado: true };
+    } catch (error) { this.db.exec('ROLLBACK'); throw error; }
   }
   update(userId, id, input) {
     const ownerId = this.validUserId(userId);

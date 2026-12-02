@@ -83,6 +83,7 @@ function api(url, options = {}) {
 
 const scopeLabels = {
   'gascost:fuel:read': 'Combustível e análises',
+  'gascost:fuel:write': 'Cadastrar abastecimentos (escrita)',
   'gascost:maintenance:read': 'Manutenções',
 };
 
@@ -401,7 +402,7 @@ $('#mcp-token-form').addEventListener('submit', async (event) => {
     const created = await api('/api/mcp-tokens', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
     state.revealedToken = created.token; $('#new-token-value').textContent = created.token; $('#new-token').hidden = false;
     state.mcpTokens = await api('/api/mcp-tokens'); renderAccessPanel(); form.reset();
-    form.querySelectorAll('[name="scopes"]').forEach((input) => { input.checked = true; });
+    form.querySelectorAll('[name="scopes"]').forEach((input) => { input.checked = input.value !== 'gascost:fuel:write'; });
   } catch (error) { $('#mcp-token-error').textContent = error.message; }
 });
 

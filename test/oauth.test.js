@@ -28,6 +28,8 @@ test('OAuth vincula código, PKCE, recurso, usuário e renovação; detecta reut
     assert.throws(() => oauth.register({ redirect_uris: ['https://chatgpt.com.evil.test/connector_platform_oauth_redirect'] }));
     assert.throws(() => oauth.register({ redirect_uris: [`${CALLBACK}?next=https://evil.test`] }));
     const params = requestParams(client);
+    assert.ok(!oauth.validate({ ...params, scope: undefined }).scope.includes('gascost:fuel:write'));
+    assert.ok(oauth.validate({ ...params, scope: 'gascost:fuel:write' }).scope.includes('gascost:fuel:write'));
     assert.throws(() => oauth.validate({ ...params, code_challenge_method: 'plain' }));
     assert.throws(() => oauth.validate({ ...params, scope: 'admin' }));
     assert.throws(() => oauth.validate({ ...params, resource: 'https://evil.test/mcp' }));
@@ -47,6 +49,7 @@ test('OAuth vincula código, PKCE, recurso, usuário e renovação; detecta reut
     assert.deepEqual(oauth.verify(tokens.access_token).scopes, ['gascost:fuel:read']);
     assert.ok(tokens.refresh_token);
     const refresh = { grant_type: 'refresh_token', client_id: client.client_id, resource: `${ORIGIN}/mcp`, refresh_token: tokens.refresh_token };
+    assert.throws(() => oauth.exchange({ ...refresh, scope: 'gascost:fuel:read gascost:fuel:write offline_access' }));
     const renewed = oauth.exchange(refresh);
     assert.notEqual(renewed.refresh_token, tokens.refresh_token);
     assert.ok(oauth.verify(renewed.access_token));
@@ -106,6 +109,7 @@ test('fluxo HTTP: descoberta, login, consentimento, MCP isolado e revogação po
     assert.match(unauthorized.headers.get('www-authenticate'), /resource_metadata=/);
     const registration = await (await call('/oauth/register', { redirect_uris: [CALLBACK], token_endpoint_auth_method: 'none' })).json();
     const params = requestParams(registration);
+    params.scope = 'gascost:fuel:read gascost:fuel:write offline_access';
     const authorizationPage = await fetch(`${base}/oauth/authorize?${new URLSearchParams(params)}`);
     assert.equal(authorizationPage.status, 200);
     assert.equal(authorizationPage.headers.get('cache-control'), 'no-store');
@@ -113,6 +117,7 @@ test('fluxo HTTP: descoberta, login, consentimento, MCP isolado e revogação po
     assert.equal((await call('/oauth/prepare', params)).status, 401);
     assert.equal((await call('/oauth/prepare', params, cookie, 'https://evil.test')).status, 403);
     const prepared = await (await call('/oauth/prepare', params, cookie)).json();
+    assert.ok(prepared.scopes.includes('gascost:fuel:write'));
     const consent = await (await call('/oauth/consent', { csrf: prepared.csrf, approved: true }, cookie)).json();
     const tokenResponse = await fetch(`${base}/oauth/token`, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({
       grant_type: 'authorization_code', client_id: registration.client_id, code: new URL(consent.redirect).searchParams.get('code'), code_verifier: verifier,
@@ -125,6 +130,11 @@ test('fluxo HTTP: descoberta, login, consentimento, MCP isolado e revogação po
     assert.equal(vehicles.structuredContent.veiculos[0].id, myVehicles[0].id);
     const denied = await client.callTool({ name: 'listar_abastecimentos', arguments: { vehicleId: adminVehicles[0].id } });
     assert.equal(denied.isError, true);
+    const writeArgs = { idempotencyKey: crypto.randomUUID(), vehicleId: myVehicles[0].id, date: '2026-12-02', fuelType: 'Etanol', liters: 10, amount: 40, fullTank: false };
+    assert.equal((await client.callTool({ name: 'registrar_abastecimento', arguments: { ...writeArgs, vehicleId: adminVehicles[0].id } })).isError, true);
+    const created = await client.callTool({ name: 'registrar_abastecimento', arguments: writeArgs });
+    assert.equal(created.structuredContent.criado, true);
+    assert.equal((await (await call('/api/entries', null, cookie)).json()).length, 1);
     assert.ok(!(await client.listTools()).tools.some((tool) => tool.name === 'listar_manutencoes'));
     const connections = await (await call('/api/oauth-connections', null, cookie)).json();
     assert.equal(connections.length, 1);

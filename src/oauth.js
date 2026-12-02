@@ -1,5 +1,5 @@
 const crypto = require('node:crypto');
-const { MCP_SCOPES } = require('./auth');
+const { MCP_SCOPES, MCP_READ_SCOPES } = require('./auth');
 
 const now = () => Math.floor(Date.now() / 1000);
 const secret = () => crypto.randomBytes(32).toString('base64url');
@@ -81,7 +81,7 @@ class OAuthStore {
       fail('invalid_request', 'Authorization Code com PKCE S256 é obrigatório.');
     }
     if (params.resource !== this.resource) fail('invalid_target', 'Recurso inválido.');
-    const scopes = [...new Set(String(params.scope || MCP_SCOPES.join(' ')).split(' ').filter(Boolean))];
+    const scopes = [...new Set(String(params.scope || MCP_READ_SCOPES.join(' ')).split(' ').filter(Boolean))];
     if (scopes.some((scope) => !SCOPES.includes(scope)) || !scopes.some((scope) => MCP_SCOPES.includes(scope))) fail('invalid_scope', 'Permissões inválidas.');
     if (String(params.state || '').length > 2048) fail('invalid_request', 'State inválido.');
     return { client_id: client.id, redirect_uri: params.redirect_uri, code_challenge: params.code_challenge,

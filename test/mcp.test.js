@@ -4,6 +4,7 @@ const fs = require('node:fs/promises');
 const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
+const crypto = require('node:crypto');
 const { Client, StreamableHTTPClientTransport } = require('@modelcontextprotocol/client');
 const { FuelStore } = require('../src/store');
 const { AuthStore } = require('../src/auth');
@@ -19,6 +20,58 @@ function listen(server) {
 function closeServer(server) {
   return new Promise((resolve) => server.close(resolve));
 }
+
+test('escrita exige permissão explícita, isola proprietário e evita duplicidade persistente', async () => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'gascost-mcp-write-'));
+  const store = new FuelStore(path.join(directory, 'gascost.db'));
+  await store.init();
+  const auth = new AuthStore(path.join(directory, 'auth.db'));
+  const owner = Number(await auth.createFirstUser('owner', 'senha de teste muito segura'));
+  const other = await auth.createUser('other', 'outra senha de teste segura');
+  const vehicle = await store.initializeUser(owner);
+  const foreign = await store.initializeUser(other.id);
+  const readerToken = auth.createMcpToken(owner, {name:'Leitura',scopes:['gascost:fuel:read']});
+  const writerToken = auth.createMcpToken(owner, {name:'Escrita',scopes:['gascost:fuel:write']});
+  const endpoint = createMcpEndpoint({store,authStore:auth,secureCookies:false});
+  const server = http.createServer((req,res)=>{void endpoint.handle(req,res);});
+  const port = await listen(server);
+  const clients = [];
+  const connect = async token => {
+    const client = new Client({name:'write-test',version:'1'}); clients.push(client);
+    await client.connect(new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${port}/mcp`), {requestInit:{headers:{Authorization:`Bearer ${token}`}}}));
+    return client;
+  };
+  try {
+    const reader = await connect(readerToken.token);
+    const writer = await connect(writerToken.token);
+    const args = {idempotencyKey:crypto.randomUUID(),vehicleId:vehicle.id,date:'2026-12-02',fuelType:'Etanol',liters:20,amount:80,fullTank:false,odometer:1500};
+    assert.ok(!(await reader.listTools()).tools.some(t=>t.name==='registrar_abastecimento'));
+    await assert.rejects(()=>reader.callTool({name:'registrar_abastecimento',arguments:args}), /not found/);
+    const tool = (await writer.listTools()).tools.find(t=>t.name==='registrar_abastecimento');
+    assert.equal(tool.annotations.readOnlyHint,false);
+    assert.equal(tool.annotations.idempotentHint,true);
+    assert.equal((await writer.callTool({name:'registrar_abastecimento',arguments:{...args,vehicleId:foreign.id}})).isError,true);
+    assert.equal((await writer.callTool({name:'registrar_abastecimento',arguments:{...args,liters:0}})).isError,true);
+    assert.equal((await writer.callTool({name:'registrar_abastecimento',arguments:{...args,date:'2026-02-30'}})).isError,true);
+    const first = await writer.callTool({name:'registrar_abastecimento',arguments:args});
+    assert.equal(first.structuredContent.criado,true);
+    const repeated = await Promise.all(Array.from({length:3},()=>writer.callTool({name:'registrar_abastecimento',arguments:args})));
+    assert.ok(repeated.every(r=>r.structuredContent.criado===false));
+    assert.equal(store.list(owner).length,1);
+    assert.equal(store.list(other.id).length,0);
+    assert.equal((await writer.callTool({name:'registrar_abastecimento',arguments:{...args,amount:90}})).isError,true);
+    store.close(); await store.init();
+    assert.equal((await writer.callTool({name:'registrar_abastecimento',arguments:args})).structuredContent.criado,false);
+    store.remove(owner,first.structuredContent.abastecimento.id);
+    assert.equal((await writer.callTool({name:'registrar_abastecimento',arguments:args})).isError,true);
+    assert.equal(store.list(owner).length,0);
+    auth.revokeMcpToken(owner,writerToken.id);
+    await assert.rejects(()=>writer.callTool({name:'registrar_abastecimento',arguments:{...args,idempotencyKey:crypto.randomUUID()}}));
+  } finally {
+    for (const client of clients) await client.close();
+    await endpoint.close(); await closeServer(server); store.close(); auth.close();
+  }
+});
 
 test('MCP remoto exige Bearer e expõe somente ferramentas de leitura', async () => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'gascost-mcp-'));
