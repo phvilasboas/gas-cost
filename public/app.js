@@ -1,6 +1,6 @@
 const state = {
   vehicles: [], entries: [], maintenance: [], selectedVehicleId: '',
-  period: 'all', fuel: 'all', editingId: null, editingVehicleId: null,
+  period: 'month', fuel: 'all', editingId: null, editingVehicleId: null,
   filterYear: String(new Date().getFullYear()), filterMonth: 'all',
   editingMaintenanceId: null, deferredInstall: null, currentUser: null,
   mcpTokens: [], users: [], revealedToken: '',
@@ -23,6 +23,28 @@ function localDate() {
 function dateValue(value) { return new Date(`${value}T12:00:00`); }
 function vehicleEntries() { return state.entries.filter((entry) => entry.vehicleId === state.selectedVehicleId).sort(compareEntriesNewestFirst); }
 function vehicleMaintenance() { return state.maintenance.filter((item) => item.vehicleId === state.selectedVehicleId); }
+
+function restoreFilters() {
+  let saved = {};
+  try { saved = JSON.parse(localStorage.getItem(`gascost.filters.${state.currentUser.id}`)) || {}; } catch { /* Use defaults when storage is unavailable. */ }
+  if (['all', 'month', '30', 'year', 'calendar'].includes(saved.period)) state.period = saved.period;
+  if (saved.fuel === 'all' || Object.hasOwn(colors, saved.fuel)) state.fuel = saved.fuel;
+  if (typeof saved.filterYear === 'string' && /^\d{4}$/.test(saved.filterYear)) state.filterYear = saved.filterYear;
+  if (saved.filterMonth === 'all' || /^(0[1-9]|1[0-2])$/.test(saved.filterMonth)) state.filterMonth = saved.filterMonth;
+  state.selectedVehicleId = state.vehicles.some((vehicle) => vehicle.id === saved.vehicleId) ? saved.vehicleId : state.vehicles[0]?.id || '';
+  $('#period').value = state.period;
+  $('#fuel-filter').value = state.fuel;
+}
+
+function saveFilters() {
+  if (!state.currentUser) return;
+  try {
+    localStorage.setItem(`gascost.filters.${state.currentUser.id}`, JSON.stringify({
+      period: state.period, fuel: state.fuel, filterYear: state.filterYear,
+      filterMonth: state.filterMonth, vehicleId: state.selectedVehicleId,
+    }));
+  } catch { /* Filtering still works when browser storage is blocked or full. */ }
+}
 
 function inPeriod(entry) {
   if (state.period === 'all') return true;
@@ -115,6 +137,7 @@ async function loadOAuthConnections() {
 
 function render() {
   fillDateFilters();
+  saveFilters();
   const allVehicleEntries = vehicleEntries();
   const periodEntries = allVehicleEntries.filter(inPeriod);
   const visible = periodEntries.filter((entry) => state.fuel === 'all' || entry.fuelType === state.fuel);
@@ -134,15 +157,23 @@ function render() {
   $('#entry-count').textContent = periodEntries.length === 1 ? '1 abastecimento' : `${periodEntries.length} abastecimentos`;
   $('#average-consumption').textContent = consumption ? `${number.format(consumption)} km/L` : '— km/L';
   $('#cost-per-km').textContent = costPerKm ? `${money.format(costPerKm)} por km` : 'Complete dois tanques com hodômetro';
+  const estimate = allConsumption.estimates.filter(inPeriod).at(-1);
+  $('#consumption-estimate').hidden = !estimate;
+  $('#estimate-value').textContent = estimate ? `≈ ${number.format(estimate.kmPerLiter)} km/L` : '';
+  $('#estimate-details').textContent = estimate
+    ? `${integer.format(estimate.distance)} km / ${number.format(estimate.liters)} L abastecidos, de ${dateFormat.format(dateValue(estimate.fromDate))} até ${dateFormat.format(dateValue(estimate.date))}. ${estimate.startsFull ? 'Desde o último tanque completo.' : 'Referência inicial parcial.'} Não considera a variação do combustível restante no tanque. Ao completar com hodômetro, o ciclo será recalculado como consumo medido.`
+    : '';
 
   const sampleMap = new Map(allConsumption.samples.map((sample) => [sample.entryId, sample]));
+  const estimateMap = new Map(allConsumption.estimates.map((sample) => [sample.entryId, sample]));
   $('#entries').innerHTML = visible.map((entry) => {
     const sample = sampleMap.get(entry.id);
+    const provisional = estimateMap.get(entry.id);
     const entryDate = `${dateFormat.format(dateValue(entry.date))}${entry.time ? ` às ${escapeHtml(entry.time)}` : ''}`;
     const details = [entryDate, entry.station && escapeHtml(entry.station), entry.odometer !== null && `${integer.format(entry.odometer)} km`].filter(Boolean).join(' · ');
     return `<article class="entry">
       <span class="fuel-dot" style="color:${colors[entry.fuelType] || colors.Outro}">●</span>
-      <div class="entry-main"><strong>${escapeHtml(entry.fuelType)}</strong><small>${details}</small>${sample ? `<em>${number.format(sample.kmPerLiter)} km/L · ${money.format(sample.costPerKm)}/km</em>` : ''}</div>
+      <div class="entry-main"><strong>${escapeHtml(entry.fuelType)}</strong><small>${details}</small>${sample ? `<em>Medido: ${number.format(sample.kmPerLiter)} km/L · ${money.format(sample.costPerKm)}/km</em>` : provisional ? `<em>Estimativa: ≈ ${number.format(provisional.kmPerLiter)} km/L</em>` : ''}</div>
       <div class="entry-number"><strong>${number.format(entry.liters)} L</strong><small>${money.format(entry.amount / entry.liters)}/L</small></div>
       <div class="entry-number"><strong>${money.format(entry.amount)}</strong><small>${entry.fullTank ? 'tanque completo' : 'abastecimento parcial'}</small></div>
       <div class="entry-actions"><button class="edit-button" data-edit="${entry.id}" type="button" aria-label="Editar abastecimento">✎</button><button class="delete-button" data-delete="${entry.id}" type="button" aria-label="Excluir abastecimento">×</button></div>
@@ -299,7 +330,7 @@ $('#vehicle-form').addEventListener('submit', async (event) => {
   try {
     const result = await submitJson(event.currentTarget, id ? `/api/vehicles/${id}` : '/api/vehicles', id ? 'PUT' : 'POST');
     state.vehicles = id ? state.vehicles.map((item) => item.id === id ? result : item) : [...state.vehicles, result]; state.selectedVehicleId = result.id;
-    localStorage.setItem('gascost.vehicle', result.id); fillVehicleSelectors(); closeDialog($('#vehicle-dialog')); render(); toast(id ? 'Veículo atualizado.' : 'Veículo adicionado.');
+    fillVehicleSelectors(); closeDialog($('#vehicle-dialog')); render(); toast(id ? 'Veículo atualizado.' : 'Veículo adicionado.');
   } catch (error) { $('#vehicle-error').textContent = error.message; }
 });
 
@@ -403,7 +434,7 @@ $('#password-form').addEventListener('submit', async (event) => {
   } catch (error) { $('#password-error').textContent = error.message; }
 });
 
-$('#vehicle-filter').addEventListener('change', (event) => { state.selectedVehicleId = event.target.value; localStorage.setItem('gascost.vehicle', state.selectedVehicleId); fillVehicleSelectors(); render(); });
+$('#vehicle-filter').addEventListener('change', (event) => { state.selectedVehicleId = event.target.value; fillVehicleSelectors(); render(); });
 $('#period').addEventListener('change', (event) => { state.period = event.target.value; render(); });
 $('#filter-year').addEventListener('change', (event) => { state.filterYear = event.target.value; render(); });
 $('#filter-month').addEventListener('change', (event) => { state.filterMonth = event.target.value; render(); });
@@ -427,7 +458,7 @@ async function initialize() {
   try {
     const status = await api('/api/auth/status'); if (!status.authenticated) return location.replace('/'); state.currentUser = status.user; $('#current-user').textContent = status.user.username;
     [state.vehicles, state.entries, state.maintenance] = await Promise.all([api('/api/vehicles'), api('/api/entries'), api('/api/maintenance')]);
-    const saved = localStorage.getItem('gascost.vehicle'); state.selectedVehicleId = state.vehicles.some((vehicle) => vehicle.id === saved) ? saved : state.vehicles[0]?.id || '';
+    restoreFilters();
     fillVehicleSelectors(); render();
     if (new URLSearchParams(location.search).get('novo') === '1') { openEntryForm(); history.replaceState({}, '', '/'); }
     if ('serviceWorker' in navigator) navigator.serviceWorker.register('/service-worker.js').catch(() => {});

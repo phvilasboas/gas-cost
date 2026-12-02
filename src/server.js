@@ -171,6 +171,9 @@ async function serveStatic(urlPath, res) {
     '/assets/app-v7.js': '/app.js',
     '/assets/app-v8.js': '/app.js',
     '/assets/app-v9.js': '/app.js',
+    '/assets/app-v10.js': '/app.js',
+    '/assets/app-v11.js': '/app.js',
+    '/assets/calculations-v3.js': '/calculations.js',
     '/assets/styles-v6.css': '/styles.css',
   };
   const requested = urlPath === '/' ? '/index.html' : (assetAliases[urlPath] || urlPath);

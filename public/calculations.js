@@ -23,8 +23,37 @@
     let previousFull = null;
     let liters = 0;
     let amount = 0;
+    // Estimativas são snapshots do ciclo aberto, nunca amostras da média real.
+    let estimateAnchor = null;
+    let estimateLiters = 0;
+    let estimateAmount = 0;
+    let estimates = [];
 
     for (const entry of ordered) {
+      if (!estimateAnchor) {
+        if (hasOdometer(entry)) estimateAnchor = entry;
+      } else {
+        estimateLiters += Number(entry.liters);
+        estimateAmount += Number(entry.amount);
+        const distance = Number(entry.odometer) - Number(estimateAnchor.odometer);
+        if (hasOdometer(entry) && distance > 0 && estimateLiters > 0) {
+          if (entry.fullTank) {
+            estimateAnchor = entry;
+            estimateLiters = 0;
+            estimateAmount = 0;
+            estimates = [];
+          } else {
+            estimates.push({
+              entryId: entry.id, date: entry.date, distance,
+              liters: estimateLiters, amount: estimateAmount,
+              kmPerLiter: distance / estimateLiters,
+              costPerKm: estimateAmount / distance,
+              fromDate: estimateAnchor.date,
+              startsFull: Boolean(estimateAnchor.fullTank),
+            });
+          }
+        }
+      }
       if (!previousFull) {
         if (entry.fullTank && hasOdometer(entry)) previousFull = entry;
         continue;
@@ -60,6 +89,7 @@
     const totalAmount = samples.reduce((sum, sample) => sum + sample.amount, 0);
     return {
       samples,
+      estimates,
       kmPerLiter: totalLiters ? totalDistance / totalLiters : null,
       costPerKm: totalDistance ? totalAmount / totalDistance : null,
     };

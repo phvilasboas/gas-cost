@@ -47,7 +47,11 @@
         <article class="metric featured"><span class="metric-icon">R$</span><div><p>Total gasto</p><strong id="total-spent">R$ 0,00</strong><small id="entry-count">Nenhum abastecimento</small></div></article>
         <article class="metric"><span class="metric-icon">L</span><div><p>Volume abastecido</p><strong id="total-liters">0,00 L</strong><small>No período selecionado</small></div></article>
         <article class="metric"><span class="metric-icon">≈</span><div><p>Preço médio geral</p><strong id="average-price">R$ 0,00/L</strong><small>Média ponderada por litro</small></div></article>
-        <article class="metric"><span class="metric-icon">km</span><div><p>Consumo médio</p><strong id="average-consumption">— km/L</strong><small id="cost-per-km">Informe o hodômetro</small></div></article>
+        <article class="metric"><span class="metric-icon">km</span><div><p>Consumo médio medido</p><strong id="average-consumption">— km/L</strong><small id="cost-per-km">Informe o hodômetro</small></div></article>
+      </section>
+
+      <section class="metric" id="consumption-estimate" aria-label="Estimativa do ciclo aberto" hidden>
+        <span class="metric-icon">≈</span><div><p>Consumo estimado · ciclo aberto</p><strong id="estimate-value"></strong><small id="estimate-details"></small></div>
       </section>
 
       <section class="content-grid">
@@ -97,7 +101,7 @@
       <label>Quantidade (litros)<input name="liters" type="number" min="0.001" step="0.001" placeholder="Ex.: 42,5" required></label>
       <label>Valor total (R$)<input name="amount" type="number" min="0.01" step="0.01" placeholder="Ex.: 245,90" required></label>
       <label>Hodômetro (km)<input name="odometer" type="number" min="0" step="0.1" placeholder="Ex.: 58420"></label>
-      <label class="checkbox-label"><input name="fullTank" type="checkbox" checked><span><strong>Tanque completo</strong><small>Necessário para calcular km/L</small></span></label>
+      <label class="checkbox-label"><input name="fullTank" type="checkbox" checked><span><strong>Tanque completo</strong><small>Fecha o consumo medido; parciais com hodômetro permitem estimativas</small></span></label>
       <label class="full">Posto <span>(opcional)</span><input name="station" maxlength="80" placeholder="Ex.: Posto Central"></label>
       <label class="full">Observação <span>(opcional)</span><textarea name="notes" maxlength="240" rows="3" placeholder="Algo que queira lembrar?"></textarea></label>
     </div><p id="form-error" class="form-error" role="alert"></p>
@@ -161,7 +165,7 @@
   </div></dialog>
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
-  <script src="/assets/calculations-v2.js" defer></script>
-  <script src="/assets/app-v9.js" defer></script>
+  <script src="/assets/calculations-v3.js" defer></script>
+  <script src="/assets/app-v11.js" defer></script>
 </body>
 </html>

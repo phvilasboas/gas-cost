@@ -6,6 +6,63 @@ function entry(id, date, liters, amount, odometer, fullTank, time = '') {
   return { id, date, time, liters, amount, odometer, fullTank, createdAt: `${date}T12:00:00.000Z` };
 }
 
+test('estima ciclo aberto acumulando parciais, sem alterar média medida', () => {
+  const result = calculateConsumption([
+    entry('start', '2026-01-01', 50, 300, 1000, true),
+    entry('partial-no-km', '2026-01-02', 20, 120, null, false),
+    entry('partial', '2026-01-03', 30, 180, 1500, false),
+    entry('later-no-km', '2026-01-04', 10, 60, null, false),
+  ]);
+  assert.equal(result.kmPerLiter, null);
+  assert.equal(result.samples.length, 0);
+  assert.equal(result.estimates.length, 1);
+  assert.equal(result.estimates[0].distance, 500);
+  assert.equal(result.estimates[0].liters, 50);
+  assert.equal(result.estimates[0].kmPerLiter, 10);
+});
+
+test('fechamento substitui estimativas pelo consumo real incluindo todos os parciais', () => {
+  const result = calculateConsumption([
+    entry('start', '2026-01-01', 50, 300, 1000, true),
+    entry('partial', '2026-01-02', 20, 120, 1300, false),
+    entry('end', '2026-01-03', 30, 180, 1500, true),
+    entry('new-partial', '2026-01-04', 10, 60, 1600, false),
+  ]);
+  assert.equal(result.kmPerLiter, 10);
+  assert.deepEqual(result.estimates.map(s => s.entryId), ['new-partial']);
+  assert.equal(result.estimates[0].distance, 100);
+  assert.equal(result.estimates[0].liters, 10);
+});
+
+test('permite referência parcial e recalcula pela data e hora, sem modificar entradas', () => {
+  const entries = [
+    entry('late', '2026-01-01', 30, 180, 1500, false, '18:00'),
+    entry('start', '2026-01-01', 20, 120, 1000, false, '08:00'),
+    entry('middle', '2026-01-01', 20, 120, null, false, '12:00'),
+  ];
+  const result = calculateConsumption(entries);
+  assert.equal(result.estimates[0].kmPerLiter, 10);
+  assert.equal(result.estimates[0].startsFull, false);
+  assert.equal(result.kmPerLiter, null);
+  assert.equal(entries[0].id, 'late');
+  entries[0].fullTank = true;
+  assert.deepEqual(calculateConsumption(entries).estimates, []);
+  assert.equal(calculateConsumption(entries).kmPerLiter, null);
+});
+
+test('não estima sem distância positiva e não fecha ciclo sem hodômetro', () => {
+  const result = calculateConsumption([
+    entry('start', '2026-01-01', 50, 300, 1000, true),
+    entry('same', '2026-01-02', 10, 60, 1000, false),
+    entry('lower', '2026-01-03', 10, 60, 900, false),
+    entry('full-no-km', '2026-01-04', 10, 60, null, true),
+    entry('partial', '2026-01-05', 20, 120, 1500, false),
+  ]);
+  assert.equal(result.estimates.length, 1);
+  assert.equal(result.estimates[0].kmPerLiter, 10);
+  assert.equal(result.samples.length, 0);
+});
+
 test('soma abastecimentos parciais sem hodômetro entre dois tanques completos', () => {
   const result = calculateConsumption([
     entry('full-start', '2026-09-11', 5.178, 19.93, 121753, true),
