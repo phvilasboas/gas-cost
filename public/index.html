@@ -155,7 +155,7 @@
     </section>
 
     <section class="access-section">
-      <div class="section-copy"><h3>Alterar senha</h3><p>Ao trocar a senha, todas as sessões abertas serão encerradas.</p></div>
+      <div class="section-copy"><h3>Alterar senha</h3><p>Ao trocar a senha, todas as sessões, tokens MCP e conexões ChatGPT serão revogados. Será necessário conectar novamente.</p></div>
       <form id="password-form" class="access-form">
         <div class="form-grid"><label>Senha atual<input name="currentPassword" type="password" autocomplete="current-password" required></label><label>Nova senha<input name="newPassword" type="password" minlength="12" maxlength="128" autocomplete="new-password" required></label></div>
         <p id="password-error" class="form-error" role="alert"></p>
@@ -166,6 +166,6 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
   <script src="/assets/calculations-v3.js" defer></script>
-  <script src="/assets/app-v11.js" defer></script>
+  <script src="/assets/app-v12.js" defer></script>
 </body>
 </html>

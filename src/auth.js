@@ -3,6 +3,12 @@ const crypto = require('node:crypto');
 const { promisify } = require('node:util');
 
 const scrypt = promisify(crypto.scrypt);
+let activeHashes = 0;
+async function boundedScrypt(...args) {
+  if (activeHashes >= 2) throw Object.assign(new Error('Muitas verificações simultâneas. Tente novamente.'), { status: 429 });
+  activeHashes += 1;
+  try { return await scrypt(...args); } finally { activeHashes -= 1; }
+}
 const SESSION_TTL_SECONDS = 60 * 60 * 24 * 7;
 const SCRYPT_OPTIONS = { N: 131072, r: 8, p: 1, maxmem: 256 * 1024 * 1024 };
 const MCP_SCOPES = ['gascost:fuel:read', 'gascost:maintenance:read'];
@@ -23,7 +29,7 @@ function validateCredentials(username, password) {
 }
 
 async function hashPassword(password, salt = crypto.randomBytes(16)) {
-  const derived = await scrypt(password, salt, 64, SCRYPT_OPTIONS);
+  const derived = await boundedScrypt(password, salt, 64, SCRYPT_OPTIONS);
   return `scrypt$131072$${salt.toString('hex')}$${derived.toString('hex')}`;
 }
 
@@ -33,9 +39,9 @@ async function verifyPassword(password, encoded) {
     if (algorithm !== 'scrypt' || !['16384', '131072'].includes(cost)) return false;
     const expected = Buffer.from(hashHex, 'hex');
     const options = cost === '131072' ? SCRYPT_OPTIONS : { N: 16384, r: 8, p: 1, maxmem: 64 * 1024 * 1024 };
-    const actual = await scrypt(password, Buffer.from(saltHex, 'hex'), expected.length, options);
+    const actual = await boundedScrypt(password, Buffer.from(saltHex, 'hex'), expected.length, options);
     return crypto.timingSafeEqual(expected, actual);
-  } catch { return false; }
+  } catch (error) { if (error.status === 429) throw error; return false; }
 }
 
 class AuthStore {
@@ -176,8 +182,19 @@ class AuthStore {
       throw new Error('A nova senha deve ter entre 12 e 128 caracteres.');
     }
     const passwordHash = await hashPassword(newPassword);
-    this.db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(passwordHash, userId);
-    this.db.prepare('DELETE FROM sessions WHERE user_id = ?').run(userId);
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      this.db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(passwordHash, userId);
+      if (this.db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'oauth_grants'").get()) {
+        for (const row of this.db.prepare('SELECT token_hash FROM sessions WHERE user_id = ?').all(userId)) {
+          this.db.prepare('DELETE FROM oauth_pending WHERE session_hash = ?').run(Buffer.from(row.token_hash, 'hex').toString('base64url'));
+        }
+        this.db.prepare('UPDATE oauth_grants SET revoked = 1 WHERE user_id = ?').run(userId);
+      }
+      this.db.prepare('UPDATE mcp_tokens SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL').run(Math.floor(Date.now() / 1000), userId);
+      this.db.prepare('DELETE FROM sessions WHERE user_id = ?').run(userId);
+      this.db.exec('COMMIT');
+    } catch (error) { this.db.exec('ROLLBACK'); throw error; }
   }
 
   normalizeMcpScopes(scopes) {

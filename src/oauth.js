@@ -24,6 +24,10 @@ class OAuthStore {
         kind TEXT NOT NULL, expires INTEGER NOT NULL, used INTEGER NOT NULL DEFAULT 0);
       CREATE INDEX IF NOT EXISTS oauth_tokens_grant ON oauth_tokens(grant_id);
     `);
+    if (!this.db.prepare('PRAGMA table_info(oauth_clients)').all().some(column => column.name === 'created')) {
+      this.db.exec('ALTER TABLE oauth_clients ADD COLUMN created INTEGER NOT NULL DEFAULT 0');
+      this.db.prepare('UPDATE oauth_clients SET created = ? WHERE created = 0').run(now());
+    }
   }
 
   metadata() {
@@ -43,6 +47,7 @@ class OAuthStore {
     const redirects = input.redirect_uris;
     if (!Array.isArray(redirects) || !redirects.length || redirects.length > 5) fail('invalid_client_metadata', 'Informe os endereços de retorno.');
     for (const value of redirects) {
+      if (typeof value !== 'string' || value.length > 512) fail('invalid_redirect_uri', 'Retorno inválido.');
       let url;
       try { url = new URL(value); } catch { fail('invalid_redirect_uri', 'Retorno inválido.'); }
       // Registration is deliberately restricted to ChatGPT callbacks. No arbitrary URLs or network fetches.
@@ -57,7 +62,14 @@ class OAuthStore {
     const encoded = JSON.stringify([...new Set(redirects)].sort());
     const existing = this.db.prepare('SELECT id FROM oauth_clients WHERE redirects = ?').get(encoded);
     const id = existing?.id || crypto.randomUUID();
-    if (!existing) this.db.prepare('INSERT INTO oauth_clients VALUES (?, ?)').run(id, encoded);
+    if (!existing) {
+      this.db.prepare(`DELETE FROM oauth_clients WHERE created < ?
+        AND NOT EXISTS (SELECT 1 FROM oauth_grants WHERE client_id = oauth_clients.id AND revoked = 0 AND expires > ?)
+        AND NOT EXISTS (SELECT 1 FROM oauth_pending WHERE expires > ? AND json_extract(params, '$.client_id') = oauth_clients.id)`)
+        .run(now() - 30 * 86400, now(), now());
+      if (this.db.prepare('SELECT count(*) AS total FROM oauth_clients').get().total >= 200) fail('temporarily_unavailable', 'Limite de clientes atingido. Contate o administrador.');
+      this.db.prepare('INSERT INTO oauth_clients (id, redirects, created) VALUES (?, ?, ?)').run(id, encoded, now());
+    }
     return { client_id: id, client_name: 'ChatGPT', redirect_uris: JSON.parse(encoded), token_endpoint_auth_method: 'none',
       grant_types: ['authorization_code', 'refresh_token'], response_types: ['code'] };
   }

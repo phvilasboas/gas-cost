@@ -359,7 +359,11 @@ $('#maintenance-list').addEventListener('click', async (event) => {
   try { await api(`/api/maintenance/${deleteId}`, { method: 'DELETE' }); state.maintenance = state.maintenance.filter((item) => item.id !== deleteId); render(); toast('Manutenção excluída.'); } catch (error) { toast(error.message); }
 });
 
-function csvCell(value) { return `"${String(value ?? '').replaceAll('"', '""')}"`; }
+function csvCell(value) {
+  let text = String(value ?? '');
+  if (/^[\s]*[=+@-]|^[\t\r\n]/u.test(text)) text = `'${text}`;
+  return `"${text.replaceAll('"', '""')}"`;
+}
 function xmlEscape(value) { return String(value ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&apos;'); }
 function download(content, type, filename) { const url = URL.createObjectURL(new Blob([content], { type })); const link = document.createElement('a'); link.href = url; link.download = filename; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000); }
 function exportRows() {

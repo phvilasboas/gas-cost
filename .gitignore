@@ -3,3 +3,6 @@ data/*.json
 data/*.tmp
 .DS_Store
 .env
+.env.*
+!.env.example
+data/*.db*

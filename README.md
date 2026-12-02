@@ -119,3 +119,13 @@ Testes:
 ```bash
 npm test
 ```
+
+## Endurecimento de segurança (dezembro de 2026)
+
+- Login: até 10 tentativas por IP e 20 por conta em 15 minutos, contando antes da validação. No máximo duas verificações scrypt simultâneas; excesso retorna 429. Os contadores da aplicação são locais ao processo e reiniciam com ele; mantenha também o limite do proxy.
+- Trocar a senha revoga todas as sessões, tokens pessoais MCP e autorizações OAuth daquele usuário, inclusive renovação e consentimentos pendentes. Conecte novamente os clientes após a troca.
+- OAuth: cadastro limitado a 10 tentativas por IP em 15 minutos, 200 clientes e retornos de até 512 caracteres. Cadastros com mais de 30 dias, sem autorizações ativas nem consentimento pendente, são removidos ao registrar um novo cliente.
+- CSV neutraliza prefixos de fórmulas. Requisições com URL inválida retornam 400 sem encerrar o processo.
+- Logs estruturados registram resultado de login, alterações de conta e revogação por troca de senha, sem senhas, cookies ou tokens. Configure retenção e alertas no host conforme a operação.
+- Restrinja `.env` e cópias como `.env.old` a modo 600. Bancos e arquivos de configuração não devem entrar no Git. Caso um segredo tenha sido acessado por terceiros, restrinja o arquivo e rotacione a credencial; mudar permissão não desfaz exposição anterior.
+- Use `deploy/haproxy-gascost.cfg` como referência: IP do usuário validado apenas quando vem de redes Cloudflare, limites independentes de autenticação e MCP, e `/health` não público. Não substitua a configuração inteira de um proxy que atende outros sites.

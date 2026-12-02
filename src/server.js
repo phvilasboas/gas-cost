@@ -91,7 +91,7 @@ function safeEqual(value, expected) {
   return actualBuffer.length === expectedBuffer.length && require('node:crypto').timingSafeEqual(actualBuffer, expectedBuffer);
 }
 
-function loginAllowed(ip) {
+function loginAllowed(ip, limit = 10) {
   const now = Date.now();
   if (loginAttempts.size > 10_000) {
     for (const [key, value] of loginAttempts) {
@@ -101,15 +101,12 @@ function loginAllowed(ip) {
   }
   const record = loginAttempts.get(ip);
   if (!record || now - record.startedAt > 15 * 60 * 1000) {
-    loginAttempts.set(ip, { count: 0, startedAt: now });
+    loginAttempts.set(ip, { count: 1, startedAt: now });
     return true;
   }
-  return record.count < 10;
-}
-
-function recordLoginFailure(ip) {
-  const record = loginAttempts.get(ip) || { count: 0, startedAt: Date.now() };
-  record.count += 1; loginAttempts.set(ip, record);
+  if (record.count >= limit) return false;
+  record.count += 1;
+  return true;
 }
 
 function mcpRequestAllowed(ip) {
@@ -173,6 +170,7 @@ async function serveStatic(urlPath, res) {
     '/assets/app-v9.js': '/app.js',
     '/assets/app-v10.js': '/app.js',
     '/assets/app-v11.js': '/app.js',
+    '/assets/app-v12.js': '/app.js',
     '/assets/calculations-v3.js': '/calculations.js',
     '/assets/styles-v6.css': '/styles.css',
   };
@@ -190,8 +188,8 @@ async function serveStatic(urlPath, res) {
 }
 
 async function handler(req, res) {
-  const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
   try {
+    const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
     if (url.pathname === '/health' && req.method === 'GET') return json(res, 200, { status: 'ok' });
     const requestHost = String(req.headers.host || '').split(':')[0].toLowerCase();
     if (EXPECTED_HOST && requestHost !== EXPECTED_HOST) return json(res, 421, { error: 'Destino inválido.' });
@@ -215,13 +213,18 @@ async function handler(req, res) {
           return json(res, 200, { redirect: oauth.consent(body.csrf, sessionToken(req), user.id, body.approved === true) });
         }
         const body = await readOAuthBody(req);
-        if (url.pathname === '/oauth/register') return json(res, 201, oauth.register(body));
+        if (url.pathname === '/oauth/register') {
+          if (!loginAllowed(`register:${clientIp(req)}`)) return json(res, 429, { error: 'temporarily_unavailable' });
+          const registered = oauth.register(body);
+          console.info(JSON.stringify({ event: 'oauth_client_registered', clientId: registered.client_id }));
+          return json(res, 201, registered);
+        }
         if (req.headers.authorization || body.client_secret) return json(res, 401, { error: 'invalid_client', error_description: 'Cliente público: use client_id e PKCE, sem segredo.' });
         if (url.pathname === '/oauth/token') return json(res, 200, oauth.exchange(body));
         if (url.pathname === '/oauth/revoke') { oauth.revokeToken(body); return json(res, 200, {}); }
         return json(res, 404, { error: 'invalid_request' });
       } catch (error) {
-        return json(res, 400, { error: error.oauthCode || 'invalid_request', error_description: error.oauthCode ? error.message : 'Solicitação OAuth inválida.' });
+        return json(res, error.oauthCode === 'temporarily_unavailable' ? 429 : 400, { error: error.oauthCode || 'invalid_request', error_description: error.oauthCode ? error.message : 'Solicitação OAuth inválida.' });
       }
     }
     if (url.pathname === '/mcp' || url.pathname === '/mcp/') {
@@ -248,11 +251,16 @@ async function handler(req, res) {
     }
     if (url.pathname === '/api/auth/login' && req.method === 'POST') {
       const ip = clientIp(req);
-      if (!loginAllowed(ip)) return json(res, 429, { error: 'Muitas tentativas. Aguarde 15 minutos e tente novamente.' });
+      if (!loginAllowed(`ip:${ip}`)) {
+        console.info(JSON.stringify({ event: 'login_rate_limited' }));
+        return json(res, 429, { error: 'Muitas tentativas. Aguarde 15 minutos e tente novamente.' });
+      }
       const body = await readBody(req);
+      const accountKey = require('node:crypto').createHash('sha256').update(String(body.username || '').trim().toLowerCase()).digest('hex');
+      if (!loginAllowed(`account:${accountKey}`, 20)) return json(res, 429, { error: 'Muitas tentativas. Aguarde 15 minutos e tente novamente.' });
       const user = await auth.authenticate(body.username, body.password);
-      if (!user) { recordLoginFailure(ip); return json(res, 401, { error: 'Usuário ou senha inválidos.' }); }
-      loginAttempts.delete(ip);
+      if (!user) { console.info(JSON.stringify({ event: 'login_failed' })); return json(res, 401, { error: 'Usuário ou senha inválidos.' }); }
+      console.info(JSON.stringify({ event: 'login_succeeded', userId: user.id }));
       await store.initializeUser(user.id);
       const token = auth.createSession(user.id);
       return json(res, 200, { user }, { 'Set-Cookie': sessionCookie(token) });
@@ -263,6 +271,12 @@ async function handler(req, res) {
     }
     const user = currentUser(req);
     if (url.pathname.startsWith('/api/') && !user) return json(res, 401, { error: 'Faça login para continuar.' });
+    if (user && ['POST', 'PUT', 'DELETE'].includes(req.method)) {
+      const category = url.pathname.match(/^\/api\/(users|mcp-tokens|oauth-connections|profile)(?:\/|$)/)?.[1];
+      if (category) res.once('finish', () => console.info(JSON.stringify({
+        event: 'account_action', category, method: req.method, userId: user.id, status: res.statusCode,
+      })));
+    }
     if (url.pathname === '/api/oauth-connections' && req.method === 'GET') return json(res, 200, oauth.list(user.id));
     const connectionMatch = url.pathname.match(/^\/api\/oauth-connections\/([a-f0-9-]+)$/i);
     if (connectionMatch && req.method === 'DELETE') {
@@ -272,6 +286,7 @@ async function handler(req, res) {
     if (url.pathname === '/api/profile/password' && req.method === 'PUT') {
       const body = await readBody(req);
       await auth.changePassword(user.id, body.currentPassword, body.newPassword);
+      console.info(JSON.stringify({ event: 'password_changed_all_access_revoked', userId: user.id }));
       return json(res, 200, { ok: true }, { 'Set-Cookie': sessionCookie('', true), 'Clear-Site-Data': '"cache", "cookies", "storage"' });
     }
     if (url.pathname === '/api/mcp-tokens' && req.method === 'GET') return json(res, 200, auth.listMcpTokens(user.id));
@@ -331,7 +346,7 @@ async function handler(req, res) {
     if (req.method === 'GET' && await serveStatic(url.pathname, res)) return;
     json(res, 404, { error: 'Página não encontrada.' });
   } catch (error) {
-    json(res, 400, { error: error.message || 'Não foi possível concluir a operação.' });
+    json(res, error.status === 429 ? 429 : 400, { error: error.code === 'ERR_INVALID_URL' ? 'Requisição inválida.' : error.message || 'Não foi possível concluir a operação.' });
   }
 }
 
