@@ -151,6 +151,10 @@ test('fluxo HTTP: descoberta, login, consentimento, MCP isolado e revogação po
     await call('/api/users', { username: 'maria', password: 'senha teste outra pessoa' }, adminCookie);
     const login = await call('/api/auth/login', { username: 'maria', password: 'senha teste outra pessoa' });
     const cookie = login.headers.get('set-cookie').split(';')[0];
+    assert.equal((await call('/api/users',null,cookie)).status,403);
+    assert.equal((await call('/api/users')).status,401);
+    const adminUserList=await (await call('/api/users',null,adminCookie)).json();
+    assert.ok(adminUserList.every(user=>Object.hasOwn(user,'email') && Object.hasOwn(user,'displayName')));
     const myVehicles = await (await call('/api/vehicles', null, cookie)).json();
     const adminVehicles = await (await call('/api/vehicles', null, adminCookie)).json();
     const metadata = await (await call('/.well-known/oauth-authorization-server')).json();

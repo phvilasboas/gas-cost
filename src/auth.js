@@ -139,8 +139,10 @@ class AuthStore {
   }
 
   listUsers() {
-    return this.db.prepare('SELECT id, username, role, created_at FROM users ORDER BY created_at, id').all()
-      .map((row) => ({ id: Number(row.id), username: row.username, role: row.role, createdAt: row.created_at }));
+    const hasGoogle = Boolean(this.db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='google_identities'").get());
+    return this.db.prepare(`SELECT u.id,u.username,u.role,u.created_at,u.display_name,${hasGoogle ? 'g.email' : 'NULL AS email'}
+      FROM users u ${hasGoogle ? 'LEFT JOIN google_identities g ON g.user_id=u.id' : ''} ORDER BY u.created_at,u.id`).all()
+      .map(row => ({id:Number(row.id),username:row.username,role:row.role,createdAt:row.created_at,displayName:row.display_name || null,email:row.email || null}));
   }
 
   async authenticate(username, password) {

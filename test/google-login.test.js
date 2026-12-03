@@ -95,6 +95,9 @@ test('Google cria apenas usuário convidado, preserva senha e dados antigos e re
     assert.equal(result.returnTo,'/oauth/authorize?client_id=example');
     assert.equal(result.user.role,'user');
     assert.equal(result.user.displayName,'Pedro Silva');
+    assert.equal(f.auth.listUsers().find(user=>user.id===result.user.id).email,'invited@gmail.com');
+    assert.equal(f.auth.listUsers().find(user=>user.id===result.user.id).displayName,'Pedro Silva');
+    assert.equal(f.auth.listUsers().find(user=>user.id===f.owner).email,null);
     assert.notEqual(result.user.id,f.owner);
     assert.equal((await f.auth.authenticate('invited','senha anterior bem longa')).id,f.owner);
     assert.equal(await f.auth.authenticate(result.user.username,''),null);
@@ -110,6 +113,7 @@ test('Google cria apenas usuário convidado, preserva senha e dados antigos e re
     assert.equal((await f.login.finish(again.params,again.browser)).user.id,result.user.id);
     assert.equal(f.auth.listUsers().length,2);
     assert.equal(f.auth.getSession(session).displayName,'Pedro Atualizado');
+    assert.equal(f.auth.listUsers().find(user=>user.id===result.user.id).email,'changed@gmail.com');
     assert.equal(f.auth.getUser(f.owner).displayName,undefined);
     assert.equal(new GoogleLogin(f.auth,config).resolveUser({sub:'google-subject',email:'changed@gmail.com'}).id,result.user.id);
   } finally {store.close();f.close();}

@@ -102,7 +102,7 @@ function renderAccessPanel() {
 
   if (state.currentUser?.role === 'admin') {
     $('#user-management').hidden = false;
-    $('#user-list').innerHTML = state.users.map((user) => `<article class="access-row"><div><strong>${escapeHtml(user.username)}</strong><small>${user.role === 'admin' ? 'Administrador' : 'Usuário'} · criado em ${formatAccessDate(Math.floor(user.createdAt / 1000))}</small></div></article>`).join('');
+    $('#user-list').innerHTML = state.users.map((user) => `<article class="access-row"><div><strong>${escapeHtml(user.displayName || user.username)}</strong><small>${escapeHtml(user.email || 'E-mail não cadastrado')}</small><small>Login: ${escapeHtml(user.username)}</small><small>${user.role === 'admin' ? 'Administrador' : 'Usuário'} · criado em ${formatAccessDate(Math.floor(user.createdAt / 1000))}</small></div></article>`).join('');
   } else {
     $('#user-management').hidden = true;
   }

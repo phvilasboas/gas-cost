@@ -91,6 +91,7 @@ class GoogleLogin {
     const existing = this.db.prepare('SELECT user_id FROM google_identities WHERE subject = ?').get(identity.sub);
     const displayName = typeof identity.name === 'string' ? identity.name.replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g,'').trim().slice(0,100) : '';
     if (existing) {
+      this.db.prepare('UPDATE google_identities SET email=? WHERE subject=?').run(email,identity.sub);
       if (displayName) this.db.prepare('UPDATE users SET display_name = ? WHERE id = ?').run(displayName,existing.user_id);
       return this.auth.getUser(existing.user_id);
     }
