@@ -18,6 +18,8 @@ async function initialize() {
     }
     const consent = await request('/oauth/prepare', params);
     csrf = consent.csrf;
+    $('#provider').textContent = consent.client;
+    $('#connection-title').textContent = `Conectar ao ${consent.client}`;
     $('#account').textContent = status.user.username;
     $('#scopes').replaceChildren(...consent.scopes.map((scope) => {
       const item = document.createElement('li');

@@ -125,17 +125,17 @@ async function loadOAuthConnections() {
   $('#oauth-connections').replaceChildren(...connections.map((connection) => {
     const row = document.createElement('article'); row.className = 'access-row';
     const description = document.createElement('div');
-    const title = document.createElement('strong'); title.textContent = 'ChatGPT';
+    const title = document.createElement('strong'); title.textContent = connection.client || 'Aplicativo de IA';
     const detail = document.createElement('small'); detail.textContent = `${connection.scopes.split(' ').map((s) => scopeLabels[s] || 'Renovação automática').join(' · ')} · Expira em ${formatAccessDate(connection.expires)}`;
     description.append(title, detail);
     const button = document.createElement('button'); button.type = 'button'; button.className = 'delete-button'; button.textContent = 'Desconectar';
     button.addEventListener('click', async () => {
-      try { await api(`/api/oauth-connections/${connection.id}`, { method: 'DELETE' }); await loadOAuthConnections(); toast('ChatGPT desconectado.'); }
+      try { await api(`/api/oauth-connections/${connection.id}`, { method: 'DELETE' }); await loadOAuthConnections(); toast('Conexão revogada.'); }
       catch (error) { toast(error.message); }
     });
     row.append(description, button); return row;
   }));
-  if (!connections.length) $('#oauth-connections').textContent = 'Nenhuma conta ChatGPT conectada.';
+  if (!connections.length) $('#oauth-connections').textContent = 'Nenhum aplicativo de IA conectado.';
 }
 
 function render() {

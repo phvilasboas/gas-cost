@@ -142,7 +142,7 @@
     <div class="dialog-heading"><div><p class="eyebrow">PERFIL E INTEGRAÇÕES</p><h2>Seus acessos</h2></div><button class="icon-button" data-close-dialog type="button" aria-label="Fechar">×</button></div>
 
     <section class="access-section">
-      <div class="section-copy"><h3>ChatGPT</h3><p>No ChatGPT, crie a conexão com https://gascost.vilasboas.it/mcp e autenticação OAuth. Deixe Client ID e Client secret vazios e entre com sua conta GasCost quando solicitado.</p></div>
+      <div class="section-copy"><h3>Aplicativos de IA · OAuth</h3><p>Conecte ChatGPT, Claude ou Gemini com https://gascost.vilasboas.it/mcp e autenticação OAuth. Escolha registro automático do cliente e entre com sua conta GasCost quando solicitado. No Gemini, a disponibilidade de aplicativos personalizados depende da sua conta.</p></div>
       <div id="oauth-connections" class="access-list"></div>
     </section>
 
@@ -174,7 +174,7 @@
     </section>
 
     <section class="access-section">
-      <div class="section-copy"><h3>Alterar senha</h3><p>Ao trocar a senha, todas as sessões, tokens MCP e conexões ChatGPT serão revogados. Será necessário conectar novamente.</p></div>
+      <div class="section-copy"><h3>Alterar senha</h3><p>Ao trocar a senha, todas as sessões, tokens MCP e conexões OAuth serão revogados. Será necessário conectar novamente.</p></div>
       <form id="password-form" class="access-form">
         <div class="form-grid"><label>Senha atual<input name="currentPassword" type="password" autocomplete="current-password" required></label><label>Nova senha<input name="newPassword" type="password" minlength="12" maxlength="128" autocomplete="new-password" required></label></div>
         <p id="password-error" class="form-error" role="alert"></p>
@@ -185,6 +185,6 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
   <script src="/assets/calculations-v5.js" defer></script>
-  <script src="/assets/app-v15.js" defer></script>
+  <script src="/assets/app-v16.js" defer></script>
 </body>
 </html>

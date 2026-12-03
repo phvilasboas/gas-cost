@@ -18,6 +18,58 @@ function requestParams(client) {
     code_challenge: challenge, code_challenge_method: 'S256', scope: 'gascost:fuel:read offline_access', state: 'test-state' };
 }
 
+test('Claude e Gemini: callbacks restritos, segredo protegido, escopos e revogação por usuário', async () => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'gascost-providers-'));
+  const auth = new AuthStore(path.join(directory, 'auth.db'));
+  try {
+    const owner = Number(await auth.createFirstUser('owner','senha teste longa e segura'));
+    const other = await auth.createUser('other','outra senha longa e segura');
+    const oauth = new OAuthStore(auth,ORIGIN);
+    const googleRedirects=['oauth-redirect','oauth-redirect-sandbox','oauth-redirect-test'].flatMap(host => ['r','a'].map(prefix => `https://${host}.googleusercontent.com/${prefix}/custom-mcp-test`));
+    for (const invalid of ['https://claude.ai.evil.test/api/mcp/auth_callback','https://claude.ai/api/mcp/auth_callback?x=1','https://claude.ai/other',
+      'https://oauth-redirect.googleusercontent.com.evil.test/r/test','http://oauth-redirect.googleusercontent.com/r/test','https://oauth-redirect.googleusercontent.com/r/test#fragment',
+      'https://oauth-redirect.googleusercontent.com/r/../test','https://oauth-redirect.googleusercontent.com/r/test/extra','https://evil.test/r/test']) {
+      assert.throws(()=>oauth.register({redirect_uris:[invalid]}));
+    }
+    assert.throws(()=>oauth.register({redirect_uris:[CALLBACK,googleRedirects[0]]}));
+    for (const [provider,redirects,method] of [['Claude',['https://claude.ai/api/mcp/auth_callback'],'none'],['Gemini',googleRedirects,'client_secret_post']]) {
+      const client=oauth.register({redirect_uris:redirects,token_endpoint_auth_method:method,client_name:'Impersonation'});
+      assert.equal(client.client_name,provider);
+      const params={...requestParams(client),redirect_uri:redirects[0],scope:'gascost:fuel:read gascost:odometer:read offline_access'};
+      if (provider==='Gemini') delete params.resource;
+      const pending=oauth.prepare(params,'session');
+      assert.equal(pending.client,provider);
+      const redirect=new URL(oauth.consent(pending.csrf,'session',owner,true));
+      const input={grant_type:'authorization_code',client_id:client.client_id,redirect_uri:redirects[0],code:redirect.searchParams.get('code'),code_verifier:verifier,...(params.resource ? {resource:params.resource} : {}),...(client.client_secret ? {client_secret:client.client_secret} : {})};
+      assert.throws(()=>oauth.exchange({...input,redirect_uri:redirects.at(-1)+'/wrong'}));
+      if (client.client_secret) {
+        assert.throws(()=>oauth.exchange({...input,client_secret:undefined}));
+        assert.throws(()=>oauth.exchange({...input,client_secret:'wrong'}));
+        assert.notEqual(auth.db.prepare('SELECT secret_hash FROM oauth_clients WHERE id=?').get(client.client_id).secret_hash,client.client_secret);
+        assert.notEqual(oauth.register({redirect_uris:redirects,token_endpoint_auth_method:method}).client_id,client.client_id);
+      }
+      const tokens=oauth.exchange(input);
+      assert.equal(oauth.verify(tokens.access_token).userId,owner);
+      assert.deepEqual(oauth.verify(tokens.access_token).scopes,['gascost:fuel:read','gascost:odometer:read']);
+      assert.equal(oauth.list(other.id).length,0);
+      const grant=oauth.list(owner).find(row=>row.client===provider);
+      assert.ok(grant);
+      assert.equal(oauth.revokeOwned(other.id,grant.id),false);
+      const refresh={...input,grant_type:'refresh_token',refresh_token:tokens.refresh_token};
+      assert.throws(()=>oauth.exchange({...refresh,scope:'gascost:fuel:write'}));
+      const renewed=oauth.exchange(refresh);
+      if (provider==='Gemini') {
+        assert.equal(renewed.refresh_token,tokens.refresh_token);
+        assert.ok(oauth.exchange(refresh).access_token);
+        assert.throws(()=>oauth.revokeToken({client_id:client.client_id,token:renewed.access_token}));
+      } else assert.notEqual(renewed.refresh_token,tokens.refresh_token);
+      oauth.revokeToken({...input,token:renewed.access_token});
+      assert.equal(oauth.verify(renewed.access_token),null);
+      assert.throws(()=>oauth.exchange({...refresh,refresh_token:renewed.refresh_token}));
+    }
+  } finally {auth.close();}
+});
+
 test('OAuth vincula código, PKCE, recurso, usuário e renovação; detecta reutilização', async () => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'gascost-oauth-'));
   const auth = new AuthStore(path.join(directory, 'auth.db'));
@@ -104,6 +156,26 @@ test('fluxo HTTP: descoberta, login, consentimento, MCP isolado e revogação po
     const metadata = await (await call('/.well-known/oauth-authorization-server')).json();
     assert.equal(metadata.issuer, ORIGIN);
     assert.deepEqual(metadata.code_challenge_methods_supported, ['S256']);
+    assert.ok(metadata.token_endpoint_auth_methods_supported.includes('client_secret_post'));
+    for (const [redirectUri,method] of [['https://claude.ai/api/mcp/auth_callback','none'],['https://oauth-redirect.googleusercontent.com/r/custom-mcp-http','client_secret_post']]) {
+      const registered=await (await call('/oauth/register',{redirect_uris:[redirectUri],token_endpoint_auth_method:method})).json();
+      const providerParams={...requestParams(registered),redirect_uri:redirectUri};
+      if(method==='client_secret_post') delete providerParams.resource;
+      const pending=await (await call('/oauth/prepare',providerParams,cookie)).json();
+      const approval=await (await call('/oauth/consent',{csrf:pending.csrf,approved:true},cookie)).json();
+      const body={grant_type:'authorization_code',client_id:registered.client_id,redirect_uri:redirectUri,code:new URL(approval.redirect).searchParams.get('code'),code_verifier:verifier,...(providerParams.resource ? {resource:providerParams.resource} : {}),...(registered.client_secret ? {client_secret:registered.client_secret} : {})};
+      const response=await fetch(`${base}/oauth/token`,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams(body)});
+      assert.equal(response.status,200);
+      const providerTokens=await response.json();
+      const providerClient=new Client({name:'provider-http-test',version:'1'});
+      try {
+        await providerClient.connect(new StreamableHTTPClientTransport(new URL(`${base}/mcp`),{requestInit:{headers:{Authorization:`Bearer ${providerTokens.access_token}`}}}));
+        const result=await providerClient.callTool({name:'listar_veiculos',arguments:{}});
+        assert.deepEqual(result.structuredContent.veiculos.map(v=>v.id),[myVehicles[0].id]);
+        assert.equal((await providerClient.callTool({name:'listar_abastecimentos',arguments:{vehicleId:adminVehicles[0].id}})).isError,true);
+      } finally {await providerClient.close();}
+      assert.equal((await call('/oauth/revoke',{client_id:registered.client_id,...(registered.client_secret ? {client_secret:registered.client_secret} : {}),token:providerTokens.access_token})).status,200);
+    }
     const unauthorized = await call('/mcp', {});
     assert.equal(unauthorized.status, 401);
     assert.match(unauthorized.headers.get('www-authenticate'), /resource_metadata=/);
@@ -113,7 +185,7 @@ test('fluxo HTTP: descoberta, login, consentimento, MCP isolado e revogação po
     const authorizationPage = await fetch(`${base}/oauth/authorize?${new URLSearchParams(params)}`);
     assert.equal(authorizationPage.status, 200);
     assert.equal(authorizationPage.headers.get('cache-control'), 'no-store');
-    assert.match(await authorizationPage.text(), /Conectar ao ChatGPT/);
+    assert.match(await authorizationPage.text(), /Conectar aplicativo de IA/);
     assert.equal((await call('/oauth/prepare', params)).status, 401);
     assert.equal((await call('/oauth/prepare', params, cookie, 'https://evil.test')).status, 403);
     const prepared = await (await call('/oauth/prepare', params, cookie)).json();

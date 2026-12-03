@@ -174,6 +174,8 @@ async function serveStatic(urlPath, res) {
     '/assets/app-v13.js': '/app.js',
     '/assets/app-v14.js': '/app.js',
     '/assets/app-v15.js': '/app.js',
+    '/assets/app-v16.js': '/app.js',
+    '/assets/oauth-v4.js': '/oauth.js',
     '/assets/calculations-v5.js': '/calculations.js',
     '/assets/calculations-v4.js': '/calculations.js',
     '/assets/oauth-v3.js': '/oauth.js',
@@ -226,7 +228,7 @@ async function handler(req, res) {
           console.info(JSON.stringify({ event: 'oauth_client_registered', clientId: registered.client_id }));
           return json(res, 201, registered);
         }
-        if (req.headers.authorization || body.client_secret) return json(res, 401, { error: 'invalid_client', error_description: 'Cliente público: use client_id e PKCE, sem segredo.' });
+        if (req.headers.authorization) return json(res, 401, { error: 'invalid_client', error_description: 'Use o método de autenticação registrado no corpo da requisição.' });
         if (url.pathname === '/oauth/token') return json(res, 200, oauth.exchange(body));
         if (url.pathname === '/oauth/revoke') { oauth.revokeToken(body); return json(res, 200, {}); }
         return json(res, 404, { error: 'invalid_request' });
