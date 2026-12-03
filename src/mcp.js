@@ -108,7 +108,7 @@ function buildMcpServer(store, timeZone, identity) {
   });
   if (odometerWrite) server.registerTool('registrar_quilometragem', {
     title:'Registrar quilometragem',
-    description:'Registra o hodômetro sem abastecimento. Atualiza alertas de manutenção, nunca o consumo. Confirme veículo, KM e data com o usuário. Reutilize idempotencyKey nas repetições. Se houver aviso de sequência, peça confirmação humana antes de usar confirmInconsistent=true. Não edita nem exclui.',
+    description:'Registra o hodômetro sem abastecimento. Atualiza alertas de manutenção e estimativa de consumo, sem alterar a média real. Confirme veículo, KM e data com o usuário. Reutilize idempotencyKey nas repetições. Se houver aviso de sequência, peça confirmação humana antes de usar confirmInconsistent=true. Não edita nem exclui.',
     annotations:{readOnlyHint:false,destructiveHint:false,idempotentHint:true,openWorldHint:false},
     inputSchema:z.object({vehicleId:z.string().uuid(),idempotencyKey:z.string().uuid(),date:z.string().regex(/^\d{4}-\d{2}-\d{2}$/),time:z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).optional(),odometer:z.number().min(0).max(100000000),notes:z.string().max(240).optional(),confirmInconsistent:z.boolean().default(false)}).strict(),
   }, async args => {
@@ -199,14 +199,15 @@ function buildMcpServer(store, timeZone, identity) {
 
   if (fuelAccess) registerReadTool(server, identity, 'analisar_consumo', {
     title: 'Analisar consumo',
-    description: 'Calcula km/L e custo por km entre tanques completos, incluindo todos os abastecimentos parciais do ciclo.',
+    description: 'Retorna consumo medido entre tanques completos e, separadamente, estimativa do ciclo aberto. Inclui KM independente somente com gascost:odometer:read. A estimativa não mede combustível restante nem altera a média real. Filtros de data consideram o fim do ciclo ou a data da estimativa.',
     inputSchema: z.object(filterSchema),
   }, ({ vehicleId, dataInicial, dataFinal }) => {
     assertDateRange(dataInicial, dataFinal);
     const vehicles = vehicleId ? [selectVehicle(store, userId, vehicleId)] : store.listVehicles(userId);
     return {
       veiculos: vehicles.map((vehicle) => {
-        const consumption = calculateConsumption(store.list(userId, vehicle.id));
+        const consumption = calculateConsumption(store.list(userId, vehicle.id), odometerRead ? store.listOdometer(userId, vehicle.id) : []);
+        const estimate = consumption.estimates.filter(item => (!dataInicial || item.date >= dataInicial) && (!dataFinal || item.date <= dataFinal)).at(-1);
         const cycles = consumption.samples.filter((cycle) => (!dataInicial || cycle.date >= dataInicial) && (!dataFinal || cycle.date <= dataFinal));
         const distance = cycles.reduce((sum, cycle) => sum + cycle.distance, 0);
         const liters = cycles.reduce((sum, cycle) => sum + cycle.liters, 0);
@@ -214,6 +215,19 @@ function buildMcpServer(store, timeZone, identity) {
         return {
           vehicleId: vehicle.id,
           veiculo: vehicle.name,
+          incluiKmIndependente: odometerRead,
+          estimativa: estimate ? {
+            tipo: 'estimativa',
+            dataInicial: estimate.fromDate,
+            dataFinal: estimate.date,
+            distanciaKm: round(estimate.distance, 1),
+            litrosAbastecidos: round(estimate.liters, 3),
+            valorAbastecido: round(estimate.amount),
+            consumoKmPorLitro: estimate.kmPerLiter === null ? null : round(estimate.kmPerLiter, 3),
+            custoPorKm: estimate.costPerKm === null ? null : round(estimate.costPerKm, 3),
+            inicioComTanqueCompleto: estimate.startsFull,
+            aviso: 'Estimativa baseada nos litros abastecidos, sem medir o combustível restante no tanque. Sem litros no intervalo, somente a distância está disponível. Não integra a média real.',
+          } : null,
           ciclosCalculados: cycles.length,
           distanciaKm: round(distance, 1),
           litros: round(liters, 3),

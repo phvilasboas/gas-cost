@@ -131,6 +131,34 @@ test('MCP remoto exige Bearer e expõe somente ferramentas de leitura', async ()
     assert.equal(vehicles.structuredContent.veiculos.length, 1);
     assert.equal(vehicles.structuredContent.veiculos[0].id, vehicle.id);
 
+    store.createOdometer(userId, {vehicleId:vehicle.id,idempotencyKey:crypto.randomUUID(),date:'2026-09-12',odometer:1600});
+    const kmToken=auth.createMcpToken(userId,{name:'Estimativa KM',scopes:['gascost:fuel:read','gascost:odometer:read']}).token;
+    const kmClient=new Client({name:'estimate-test',version:'1'});
+    try {
+      await kmClient.connect(new StreamableHTTPClientTransport(url,{requestInit:{headers:{Authorization:`Bearer ${kmToken}`}}}));
+      const analyze=async (filters={}) => (await kmClient.callTool({name:'analisar_consumo',arguments:{vehicleId:vehicle.id,...filters}})).structuredContent.veiculos[0];
+      let result=await analyze();
+      assert.equal(result.estimativa.distanciaKm,100);
+      assert.equal(result.estimativa.consumoKmPorLitro,null);
+      assert.equal(result.consumoKmPorLitro,10);
+      store.create(userId,{vehicleId:vehicle.id,date:'2026-09-11',fuelType:'Gasolina',liters:10,amount:60,fullTank:false});
+      result=await analyze();
+      assert.equal(result.estimativa.consumoKmPorLitro,10);
+      assert.equal(result.estimativa.litrosAbastecidos,10);
+      assert.equal(result.estimativa.custoPorKm,0.6);
+      assert.deepEqual(result.ciclos,consumption.structuredContent.veiculos[0].ciclos);
+      assert.equal((await analyze({dataFinal:'2026-09-11'})).estimativa,null);
+      const restricted=(await client.callTool({name:'analisar_consumo',arguments:{vehicleId:vehicle.id}})).structuredContent.veiculos[0];
+      assert.equal(restricted.incluiKmIndependente,false);
+      assert.equal(restricted.estimativa,null);
+      assert.equal((await kmClient.callTool({name:'analisar_consumo',arguments:{vehicleId:otherVehicle.id}})).isError,true);
+      store.create(userId,{vehicleId:vehicle.id,date:'2026-09-13',fuelType:'Gasolina',liters:10,amount:60,odometer:1700,fullTank:true});
+      result=await analyze();
+      assert.equal(result.estimativa,null);
+      assert.equal(result.ciclosCalculados,2);
+      assert.equal(result.consumoKmPorLitro,10);
+    } finally { await kmClient.close(); }
+
     // Regressão de isolamento: clientes simultâneos nunca recebem dados alheios.
     const otherToken = auth.createMcpToken(other.id, {
       name: 'Outro usuário', scopes: ['gascost:fuel:read'], expiresInDays: 1,

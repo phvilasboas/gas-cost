@@ -146,4 +146,8 @@ npm test
 - Use `deploy/haproxy-gascost.cfg` como referência: IP do usuário validado apenas quando vem de redes Cloudflare, limites independentes de autenticação e MCP, e `/health` não público. Não substitua a configuração inteira de um proxy que atende outros sites.
 # Estimativa com quilometragem independente
 
+No MCP, `analisar_consumo` retorna `estimativa` separada dos ciclos medidos (ou `null` se não houver estimativa no período). Exige `gascost:fuel:read`; para incluir KM independente, autorize também `gascost:odometer:read`. O campo `incluiKmIndependente` informa se essa permissão está presente. Sem litros, os indicadores de km/L e custo/km são `null`. Os filtros consideram a data da estimativa do ciclo atualmente aberto.
+
+Outros clientes compatíveis com MCP Streamable HTTP podem usar `https://gascost.vilasboas.it/mcp` com `Authorization: Bearer <token pessoal>`, criado em Perfil e MCP. Use um token por integração com as permissões necessárias. O OAuth atual permite apenas callbacks oficiais do ChatGPT; outros provedores exigem uma extensão explícita da lista de retornos permitidos.
+
 O painel usa os registros independentes de KM para atualizar a distância do ciclo aberto, somando somente os abastecimentos anteriores à leitura. Sem litros no intervalo, mostra apenas a distância. A estimativa não mede o combustível restante no tanque. Ao completar com hodômetro, o ciclo é fechado pelos abastecimentos; as leituras independentes nunca entram na média real.
