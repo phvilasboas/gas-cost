@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="description" content="Acesso seguro ao GasCost.">
   <title>Entrar — GasCost</title>
-  <link rel="stylesheet" href="/assets/styles-v3.css">
+  <link rel="stylesheet" href="/assets/styles-v7.css">
   <style>[hidden] { display: none !important; }</style>
 </head>
 <body class="auth-body">
@@ -25,7 +25,11 @@
           <p class="eyebrow" id="auth-eyebrow">BEM-VINDO DE VOLTA</p>
           <h2 id="auth-title">Acesse sua conta</h2>
           <p id="auth-description">Entre para visualizar seu painel de combustível.</p>
-          <p id="google-access" hidden><a class="secondary" href="/api/auth/google/start">Entrar com Google</a><br><small>Beta por convite. No primeiro acesso, criamos uma conta separada. Contas por senha continuam disponíveis abaixo.</small></p>
+          <div id="google-access" class="google-access" hidden>
+            <a class="google-signin" href="/api/auth/google/start"><img src="/google.svg" width="22" height="22" alt=""><span>Entrar com Google</span></a>
+            <p class="google-hint">Beta por convite. Seu primeiro acesso cria uma conta separada.</p>
+            <div class="auth-divider"><span>ou entre com usuário e senha</span></div>
+          </div>
           <label>Usuário<input name="username" autocomplete="username" minlength="3" maxlength="40" required autofocus></label>
           <label>Senha<input name="password" type="password" autocomplete="current-password" minlength="12" maxlength="128" required></label>
           <label id="bootstrap-field" hidden>Token de configuração<input name="bootstrapToken" type="password" autocomplete="off" maxlength="256"></label>

@@ -198,6 +198,7 @@ async function serveStatic(urlPath, res) {
     '/assets/oauth-v2.js': '/oauth.js',
     '/assets/calculations-v3.js': '/calculations.js',
     '/assets/styles-v6.css': '/styles.css',
+    '/assets/styles-v7.css': '/styles.css',
   };
   const requested = urlPath === '/' ? '/index.html' : (assetAliases[urlPath] || urlPath);
   const safePath = path.normalize(requested).replace(/^(\.\.[/\\])+/, '');
