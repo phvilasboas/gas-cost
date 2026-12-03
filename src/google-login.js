@@ -32,7 +32,7 @@ class GoogleLogin {
     this.db.prepare('INSERT INTO google_login_pending VALUES (?, ?, ?, ?, ?, ?)').run(digest(state), digest(browser), nonce, verifier, returnTo, now() + 600);
     const url = new URL('https://accounts.google.com/o/oauth2/v2/auth');
     url.search = new URLSearchParams({client_id:this.clientId, redirect_uri:this.redirectUri, response_type:'code',
-      scope:'openid email', state, nonce, code_challenge:crypto.createHash('sha256').update(verifier).digest('base64url'),
+      scope:'openid email profile', state, nonce, code_challenge:crypto.createHash('sha256').update(verifier).digest('base64url'),
       code_challenge_method:'S256', prompt:'select_account'}).toString();
     return {url:url.href, browser};
   }
@@ -53,7 +53,11 @@ class GoogleLogin {
   resolveUser(identity) {
     const email = identity.email.toLowerCase();
     const existing = this.db.prepare('SELECT user_id FROM google_identities WHERE subject = ?').get(identity.sub);
-    if (existing) return this.auth.getUser(existing.user_id);
+    const displayName = typeof identity.name === 'string' ? identity.name.replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g,'').trim().slice(0,100) : '';
+    if (existing) {
+      if (displayName) this.db.prepare('UPDATE users SET display_name = ? WHERE id = ?').run(displayName,existing.user_id);
+      return this.auth.getUser(existing.user_id);
+    }
     if (!this.auth.hasUsers() || !this.allowedEmails.has(email)) throw new Error('Cadastro Google restrito aos convidados do beta.');
     this.db.exec('BEGIN IMMEDIATE');
     try {
@@ -62,6 +66,7 @@ class GoogleLogin {
       const username = `google_${crypto.randomBytes(12).toString('hex')}`;
       const result = this.db.prepare("INSERT INTO users (username, password_hash, role, created_at) VALUES (?, 'google-only', 'user', ?)").run(username,Date.now());
       this.db.prepare('INSERT INTO google_identities VALUES (?, ?, ?, ?)').run(identity.sub,Number(result.lastInsertRowid),email,now());
+      this.db.prepare('UPDATE users SET display_name = ? WHERE id = ?').run(displayName || 'Conta Google',Number(result.lastInsertRowid));
       this.db.exec('COMMIT');
       return this.auth.getUser(Number(result.lastInsertRowid));
     } catch (error) {this.db.exec('ROLLBACK'); throw error;}

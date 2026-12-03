@@ -45,10 +45,11 @@ test('Google cria apenas usuário convidado, preserva senha e dados antigos e re
   const store=new FuelStore(path.join(f.directory,'app.db')); await store.init();
   try {
     const oldVehicle=await store.initializeUser(f.owner);
-    const start=await f.begin({},'/oauth/authorize?client_id=example');
+    const start=await f.begin({name:'Pedro Silva'},'/oauth/authorize?client_id=example');
     const result=await f.login.finish(start.params,start.browser);
     assert.equal(result.returnTo,'/oauth/authorize?client_id=example');
     assert.equal(result.user.role,'user');
+    assert.equal(result.user.displayName,'Pedro Silva');
     assert.notEqual(result.user.id,f.owner);
     assert.equal((await f.auth.authenticate('invited','senha anterior bem longa')).id,f.owner);
     assert.equal(await f.auth.authenticate(result.user.username,''),null);
@@ -58,10 +59,13 @@ test('Google cria apenas usuário convidado, preserva senha e dados antigos e re
     assert.deepEqual(store.listVehicles(f.owner).map(v=>v.id),[oldVehicle.id]);
     const session=f.auth.createSession(result.user.id);
     assert.equal(f.auth.getSession(session).id,result.user.id);
-    const again=await f.begin({email:'changed@gmail.com'});
+    assert.equal(f.auth.getSession(session).displayName,'Pedro Silva');
+    const again=await f.begin({email:'changed@gmail.com',name:'Pedro Atualizado'});
     f.login.allowedEmails.clear();
     assert.equal((await f.login.finish(again.params,again.browser)).user.id,result.user.id);
     assert.equal(f.auth.listUsers().length,2);
+    assert.equal(f.auth.getSession(session).displayName,'Pedro Atualizado');
+    assert.equal(f.auth.getUser(f.owner).displayName,undefined);
     assert.equal(new GoogleLogin(f.auth,config).resolveUser({sub:'google-subject',email:'changed@gmail.com'}).id,result.user.id);
   } finally {store.close();f.close();}
 });
@@ -79,6 +83,30 @@ test('Google valida assinatura, emissor, audiência, expiração, nonce, azp e e
     assert.equal(f.auth.listUsers().length,1);
     const unsigned=`${Buffer.from('{"alg":"none"}').toString('base64url')}.${token.split('.')[1]}.`;
     await assert.rejects(()=>f.login.verify(unsigned,'nonce'));
+  } finally {f.close();}
+});
+
+test('nome Google tem fallback, limite e migração preservando a identidade e sessão',async()=>{
+  const f=await fixture();
+  try {
+    const user=f.login.resolveUser({sub:'legacy-subject',email:'invited@gmail.com'});
+    assert.equal(user.displayName,'Conta Google');
+    const session=f.auth.createSession(user.id);
+    f.login.resolveUser({sub:'legacy-subject',email:'invited@gmail.com',name:'  Nome\u0000\u202e Teste  '});
+    assert.equal(f.auth.getSession(session).displayName,'Nome Teste');
+    f.login.resolveUser({sub:'legacy-subject',email:'invited@gmail.com',name:'x'.repeat(200)});
+    assert.equal(f.auth.getSession(session).displayName.length,100);
+    f.login.resolveUser({sub:'legacy-subject',email:'invited@gmail.com',name:{invalid:true}});
+    assert.equal(f.auth.getSession(session).displayName.length,100);
+    f.auth.db.exec('ALTER TABLE users DROP COLUMN display_name');
+    const migrated=new AuthStore(path.join(f.directory,'auth.db'));
+    try {
+      await migrated.dummyHashPromise;
+      assert.equal(migrated.getSession(session).displayName,'Conta Google');
+      assert.equal(migrated.getSession(session).id,user.id);
+      assert.equal(migrated.getUser(f.owner).displayName,undefined);
+      assert.equal(migrated.db.prepare('SELECT user_id FROM google_identities WHERE subject=?').get('legacy-subject').user_id,user.id);
+    } finally {migrated.close();}
   } finally {f.close();}
 });
 
@@ -133,7 +161,7 @@ test('HTTP Google: configuração, cookie Lax seguro, PKCE, falha sem sessão e 
     const authUrl=new URL(start.headers.get('location'));
     assert.equal(authUrl.origin,'https://accounts.google.com');
     assert.equal(authUrl.searchParams.get('code_challenge_method'),'S256');
-    assert.equal(authUrl.searchParams.get('scope'),'openid email');
+    assert.equal(authUrl.searchParams.get('scope'),'openid email profile');
     assert.equal(authUrl.searchParams.has('client_secret'),false);
     const fail=await fetch(base+'/api/auth/google/callback?state=wrong&code=fake',{redirect:'manual'});
     assert.equal(fail.status,303);

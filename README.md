@@ -8,7 +8,7 @@ O acesso por usuário/senha continua funcionando. Login Google cria uma conta **
 
 ### Configuração no Google
 
-1. No [Google Cloud Console](https://console.cloud.google.com/), crie/selecione um projeto e configure **Google Auth Platform**: nome GasCost, contato de suporte e público externo. Para o beta, mantenha **Testing** e adicione os participantes em **Test users**, quando essa configuração estiver disponível. Configure apenas os escopos `openid` e `email`.
+1. No [Google Cloud Console](https://console.cloud.google.com/), crie/selecione um projeto e configure **Google Auth Platform**: nome GasCost, contato de suporte e público externo. Para o beta, mantenha **Testing** e adicione os participantes em **Test users**, quando essa configuração estiver disponível. Configure os escopos `openid`, `email` e `profile` (nome para exibição).
 2. Em **Clients**, crie um cliente OAuth do tipo **Web application**. Cadastre exatamente esta URI de redirecionamento: `https://gascost.vilasboas.it/api/auth/google/callback`.
 3. O fluxo é por redirecionamento no servidor: não precisa cadastrar origem JavaScript nem habilitar APIs de Gmail/Drive. Use `vilasboas.it` como domínio autorizado se solicitado. Preencha os dados de marca/privacidade exigidos pelo console com informações reais antes da abertura pública.
 4. Guarde o Client ID e o Client secret no servidor, sem enviar o segredo por chat nem incluí-lo no Git. Referências: [OpenID Connect](https://developers.google.com/identity/openid-connect/openid-connect) e [OAuth para aplicações web](https://developers.google.com/identity/protocols/oauth2/web-server).
@@ -35,6 +35,8 @@ O botão **Entrar com Google** só aparece com ambas as credenciais, origem púb
 Cada login usa Authorization Code, PKCE S256, state vinculado a cookie HttpOnly/SameSite=Lax de 10 minutos, nonce e verificação criptográfica do ID token (assinatura RS256, emissor, audiência, validade e e-mail verificado). A sessão normal continua HttpOnly/SameSite=Strict. Códigos e tokens Google não são persistidos nem registrados em logs. Os estados temporários são de uso único, e tentativas têm limites por IP. O banco `auth.db` armazena a identidade e o e-mail da conta; os backups existentes já incluem essas tabelas.
 
 O login Google também está disponível na autorização das conexões MCP e retorna ao consentimento. Autenticar com Google **não concede permissões MCP automaticamente**: o usuário ainda precisa aprovar os escopos da conexão.
+
+O topo do painel e o consentimento MCP mostram o nome retornado no ID token Google verificado. O nome é atualizado a cada login Google; não altera o identificador interno, as permissões ou os dados da conta. Contas Google anteriores à atualização mostram “Conta Google” até o próximo login, quando o nome é obtido com o escopo `profile`. Se Google não retornar nome, mantém-se o nome anterior ou esse texto padrão. O nome é renderizado como texto, nunca como HTML.
 
 Mantenha os caminhos `/api/auth/google/*` fora do cache Cloudflare e encaminhados pelo HAProxy. A aplicação já retorna `Cache-Control: no-store`. Após configurar, valide com um participante convidado: entrar, criar veículo inicial, sair/entrar novamente e confirmar que um e-mail não convidado não consegue criar conta. Os testes automatizados usam tokens assinados de teste; a validação real no Google depende das suas credenciais.
 

@@ -81,6 +81,10 @@ class AuthStore {
       CREATE INDEX IF NOT EXISTS idx_mcp_tokens_hash ON mcp_tokens(token_hash);
     `);
     const userColumns = this.db.prepare('PRAGMA table_info(users)').all();
+    if (!userColumns.some(column => column.name === 'display_name')) {
+      this.db.exec('ALTER TABLE users ADD COLUMN display_name TEXT');
+      this.db.prepare("UPDATE users SET display_name = 'Conta Google' WHERE password_hash = 'google-only'").run();
+    }
     if (!userColumns.some((column) => column.name === 'role')) {
       this.db.exec("ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT 'user'");
     }
@@ -125,8 +129,8 @@ class AuthStore {
   }
 
   getUser(userId) {
-    const row = this.db.prepare('SELECT id, username, role, created_at FROM users WHERE id = ?').get(userId);
-    return row ? { id: Number(row.id), username: row.username, role: row.role, createdAt: row.created_at } : null;
+    const row = this.db.prepare('SELECT id, username, role, created_at, display_name FROM users WHERE id = ?').get(userId);
+    return row ? { id: Number(row.id), username: row.username, role: row.role, createdAt: row.created_at, ...(row.display_name ? {displayName:row.display_name} : {}) } : null;
   }
 
   getFirstUser() {
@@ -164,10 +168,10 @@ class AuthStore {
   getSession(token) {
     if (!token) return null;
     const now = Math.floor(Date.now() / 1000);
-    const row = this.db.prepare(`SELECT users.id, users.username, users.role FROM sessions
+    const row = this.db.prepare(`SELECT users.id, users.username, users.role, users.display_name FROM sessions
       JOIN users ON users.id = sessions.user_id
       WHERE sessions.token_hash = ? AND sessions.expires_at > ?`).get(this.tokenHash(token), now);
-    return row ? { id: Number(row.id), username: row.username, role: row.role } : null;
+    return row ? { id: Number(row.id), username: row.username, role: row.role, ...(row.display_name ? {displayName:row.display_name} : {}) } : null;
   }
 
   deleteSession(token) {

@@ -505,7 +505,7 @@ window.addEventListener('appinstalled', () => { state.deferredInstall = null; $(
 
 async function initialize() {
   try {
-    const status = await api('/api/auth/status'); if (!status.authenticated) return location.replace('/'); state.currentUser = status.user; $('#current-user').textContent = status.user.username;
+    const status = await api('/api/auth/status'); if (!status.authenticated) return location.replace('/'); state.currentUser = status.user; $('#current-user').textContent = status.user.displayName || status.user.username;
     [state.vehicles, state.entries, state.maintenance, state.odometer] = await Promise.all([api('/api/vehicles'), api('/api/entries'), api('/api/maintenance'), api('/api/odometer')]);
     restoreFilters();
     fillVehicleSelectors(); render();

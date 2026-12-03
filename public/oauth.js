@@ -22,7 +22,7 @@ async function initialize() {
     csrf = consent.csrf;
     $('#provider').textContent = consent.client;
     $('#connection-title').textContent = `Conectar ao ${consent.client}`;
-    $('#account').textContent = status.user.username;
+    $('#account').textContent = status.user.displayName || status.user.username;
     $('#scopes').replaceChildren(...consent.scopes.map((scope) => {
       const item = document.createElement('li');
       item.textContent = { 'gascost:fuel:read': 'Veículos, abastecimentos e análises', 'gascost:fuel:write': 'Cadastrar abastecimentos em seus veículos (escrita, sem edição ou exclusão)', 'gascost:odometer:read':'Consultar histórico independente de quilometragem', 'gascost:odometer:write':'Registrar quilometragem nos seus veículos (escrita, sem edição ou exclusão)', 'gascost:maintenance:read': 'Veículos, manutenções e lembretes', offline_access: 'Manter a conexão com renovação automática' }[scope] || scope;
