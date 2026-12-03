@@ -92,7 +92,8 @@ test('backup reúne todos os conjuntos de dados', async () => {
   const { store, vehicle } = await makeStore('gascost-backup-');
   store.create(USER_ID, { vehicleId: vehicle.id, date: '2026-09-08', fuelType: 'Gasolina', liters: 20, amount: 120, fullTank: true });
   const backup = store.backup(USER_ID);
-  assert.equal(backup.version, 2);
+  assert.equal(backup.version, 3);
+  assert.deepEqual(backup.odometerReadings, []);
   assert.equal(backup.vehicles.length, 1);
   assert.equal(backup.fuelEntries.length, 1);
   assert.deepEqual(backup.maintenance, []);

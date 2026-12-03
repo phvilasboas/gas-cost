@@ -172,6 +172,9 @@ async function serveStatic(urlPath, res) {
     '/assets/app-v11.js': '/app.js',
     '/assets/app-v12.js': '/app.js',
     '/assets/app-v13.js': '/app.js',
+    '/assets/app-v14.js': '/app.js',
+    '/assets/calculations-v4.js': '/calculations.js',
+    '/assets/oauth-v3.js': '/oauth.js',
     '/assets/oauth-v2.js': '/oauth.js',
     '/assets/calculations-v3.js': '/calculations.js',
     '/assets/styles-v6.css': '/styles.css',
@@ -330,6 +333,17 @@ async function handler(req, res) {
       const removed = await store.remove(user.id, match[1]);
       return json(res, removed ? 200 : 404, removed ? { ok: true } : { error: 'Registro não encontrado.' });
     }
+    if (url.pathname === '/api/odometer' && req.method === 'GET') return json(res,200,store.listOdometer(user.id,url.searchParams.get('vehicleId') || ''));
+    if (url.pathname === '/api/odometer' && req.method === 'POST') return json(res,201,store.createOdometer(user.id,await readBody(req)));
+    const odometerMatch = url.pathname.match(/^\/api\/odometer\/([a-f0-9-]+)$/i);
+    if (odometerMatch && req.method === 'PUT') {
+      const result=store.updateOdometer(user.id,odometerMatch[1],await readBody(req));
+      return json(res,result ? 200 : 404,result || {error:'Registro não encontrado.'});
+    }
+    if (odometerMatch && req.method === 'DELETE') {
+      const removed=store.removeOdometer(user.id,odometerMatch[1]);
+      return json(res,removed ? 200 : 404,removed ? {ok:true} : {error:'Registro não encontrado.'});
+    }
     if (url.pathname === '/api/maintenance' && req.method === 'GET') return json(res, 200, store.listMaintenance(user.id, url.searchParams.get('vehicleId') || ''));
     if (url.pathname === '/api/maintenance' && req.method === 'POST') return json(res, 201, store.createMaintenance(user.id, await readBody(req)));
     const maintenanceMatch = url.pathname.match(/^\/api\/maintenance\/([a-f0-9-]+)$/i);
@@ -348,7 +362,7 @@ async function handler(req, res) {
     if (req.method === 'GET' && await serveStatic(url.pathname, res)) return;
     json(res, 404, { error: 'Página não encontrada.' });
   } catch (error) {
-    json(res, error.status === 429 ? 429 : 400, { error: error.code === 'ERR_INVALID_URL' ? 'Requisição inválida.' : error.message || 'Não foi possível concluir a operação.' });
+    json(res, error.status === 429 ? 429 : 400, { error: error.code === 'ERR_INVALID_URL' ? 'Requisição inválida.' : error.message || 'Não foi possível concluir a operação.', ...(error.code === 'ODOMETER_ORDER' ? {code:error.code} : {}) });
   }
 }
 

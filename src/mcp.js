@@ -95,6 +95,27 @@ function buildMcpServer(store, timeZone, identity) {
   const fuelAccess = scopes.includes('gascost:fuel:read');
   const maintenanceAccess = scopes.includes('gascost:maintenance:read');
   const fuelWrite = scopes.includes('gascost:fuel:write');
+  const odometerRead = scopes.includes('gascost:odometer:read');
+  const odometerWrite = scopes.includes('gascost:odometer:write');
+  if (odometerRead) registerReadTool(server,identity,'listar_quilometragens', {
+    title:'Listar registros de quilometragem',
+    description:'Consulta somente os registros independentes de KM do usuário; não altera combustível.',
+    inputSchema:z.object({vehicleId:vehicleSchema, limite:z.number().int().min(1).max(MAX_RESULTS).default(50)}),
+  }, ({vehicleId,limite}) => {
+    selectVehicle(store,userId,vehicleId);
+    const records=store.listOdometer(userId,vehicleId || '');
+    return {total:records.length,registros:records.slice(0,limite)};
+  });
+  if (odometerWrite) server.registerTool('registrar_quilometragem', {
+    title:'Registrar quilometragem',
+    description:'Registra o hodômetro sem abastecimento. Atualiza alertas de manutenção, nunca o consumo. Confirme veículo, KM e data com o usuário. Reutilize idempotencyKey nas repetições. Se houver aviso de sequência, peça confirmação humana antes de usar confirmInconsistent=true. Não edita nem exclui.',
+    annotations:{readOnlyHint:false,destructiveHint:false,idempotentHint:true,openWorldHint:false},
+    inputSchema:z.object({vehicleId:z.string().uuid(),idempotencyKey:z.string().uuid(),date:z.string().regex(/^\d{4}-\d{2}-\d{2}$/),time:z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).optional(),odometer:z.number().min(0).max(100000000),notes:z.string().max(240).optional(),confirmInconsistent:z.boolean().default(false)}).strict(),
+  }, async args => {
+    audit('registrar_quilometragem',identity);
+    try { const result=store.createOdometer(userId,args); console.info(JSON.stringify({event:'mcp_odometer_created',userId,readingId:result.registro.id,created:result.criado})); return toolResult(result); }
+    catch(error) { return toolError(error); }
+  });
 
   if (fuelWrite) server.registerTool('registrar_abastecimento', {
     title: 'Registrar abastecimento',
@@ -129,11 +150,10 @@ function buildMcpServer(store, timeZone, identity) {
   }, () => ({
     veiculos: store.listVehicles(userId).map((vehicle) => {
       const entries = fuelAccess ? store.list(userId, vehicle.id) : [];
-      const odometers = entries.map((entry) => entry.odometer).filter((value) => value !== null);
       return {
         ...vehicle,
         abastecimentos: entries.length,
-        hodometroMaisRecente: odometers.length ? Math.max(...odometers) : null,
+        hodometroMaisRecente: store.latestOdometer(userId, vehicle.id)?.odometer ?? null,
       };
     }),
   }));
@@ -245,8 +265,7 @@ function buildMcpServer(store, timeZone, identity) {
     const today = isoToday(timeZone);
     const soonDate = addDays(today, 30);
     const latestByVehicle = new Map(store.listVehicles(userId).map((vehicle) => {
-      const values = fuelAccess ? store.list(userId, vehicle.id).map((entry) => entry.odometer).filter((value) => value !== null) : [];
-      return [vehicle.id, values.length ? Math.max(...values) : null];
+      return [vehicle.id, store.latestOdometer(userId, vehicle.id)?.odometer ?? null];
     }));
     const items = store.listMaintenance(userId, vehicleId || '').map((item) => {
       const latestOdometer = latestByVehicle.get(item.vehicleId);
@@ -267,7 +286,7 @@ function buildMcpServer(store, timeZone, identity) {
       mimeType: 'application/json',
       text: JSON.stringify({
         usuario: identity.username,
-        acesso: fuelWrite ? 'leitura conforme permissões e cadastro de abastecimentos; limitado ao proprietário do token' : 'somente leitura e limitado ao proprietário do token',
+        acesso: fuelWrite || odometerWrite ? 'leitura e cadastro conforme permissões; limitado ao proprietário do token' : 'somente leitura e limitado ao proprietário do token',
         permissoes: scopes,
         dadosDisponiveis: [fuelAccess && 'veículos e abastecimentos', maintenanceAccess && 'manutenções'].filter(Boolean),
         dadosExcluidos: ['usuários', 'senhas', 'hashes de senha', 'sessões', 'tokens'],

@@ -21,7 +21,7 @@ async function initialize() {
     $('#account').textContent = status.user.username;
     $('#scopes').replaceChildren(...consent.scopes.map((scope) => {
       const item = document.createElement('li');
-      item.textContent = { 'gascost:fuel:read': 'Veículos, abastecimentos e análises', 'gascost:fuel:write': 'Cadastrar abastecimentos em seus veículos (escrita, sem edição ou exclusão)', 'gascost:maintenance:read': 'Veículos, manutenções e lembretes', offline_access: 'Manter a conexão com renovação automática' }[scope] || scope;
+      item.textContent = { 'gascost:fuel:read': 'Veículos, abastecimentos e análises', 'gascost:fuel:write': 'Cadastrar abastecimentos em seus veículos (escrita, sem edição ou exclusão)', 'gascost:odometer:read':'Consultar histórico independente de quilometragem', 'gascost:odometer:write':'Registrar quilometragem nos seus veículos (escrita, sem edição ou exclusão)', 'gascost:maintenance:read': 'Veículos, manutenções e lembretes', offline_access: 'Manter a conexão com renovação automática' }[scope] || scope;
       return item;
     }));
     $('#login').hidden = true; $('#consent').hidden = false;

@@ -16,6 +16,16 @@ O painel inclui:
 
 ## MCP remoto com permissões por usuário
 
+### Quilometragem independente
+
+No painel do veículo, use **Atualizar KM**. Informe hodômetro, data, hora opcional (preenchida com a hora atual) e observação opcional. O histórico permite editar e excluir no site. Uma leitura fora da sequência cronológica exige confirmação explícita. Registros retroativos são ordenados por data, hora e criação; não substituem registros posteriores apenas por terem sido cadastrados depois.
+
+Os alertas usam o último hodômetro informado entre abastecimentos, manutenções e registros independentes, e não o maior número. Essa quilometragem agregada é informação do veículo, também disponível para acessos MCP de manutenção sem permissão para consultar abastecimentos. O histórico e as observações independentes exigem `gascost:odometer:read`. Para cadastrar pelo MCP, autorize **`gascost:odometer:write`**, separado de `gascost:fuel:write`. Novos escopos não são concedidos automaticamente às conexões existentes.
+
+Ferramentas: `listar_quilometragens` (leitura) e `registrar_quilometragem` (escrita). O cadastro exige `vehicleId`, `odometer`, `date` e `idempotencyKey` UUID; `time` e `notes` são opcionais. Repetições devem reutilizar a mesma chave e dados. Somente após confirmação do usuário, use `confirmInconsistent: true` para uma leitura fora da sequência. O MCP não edita nem exclui KM.
+
+Os registros independentes não entram nos ciclos nem nas estimativas de consumo. São persistidos no mesmo `gascost.db`; o backup JSON versão 3 inclui `odometerReadings`, e o backup completo do volume inclui também as chaves de idempotência. A migração apenas adiciona tabelas e índice, preservando os dados existentes.
+
 ### Conectar pelo ChatGPT (OAuth)
 
 Depois de publicar esta versão, crie novamente a conexão no ChatGPT:

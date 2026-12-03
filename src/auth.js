@@ -12,7 +12,7 @@ async function boundedScrypt(...args) {
 const SESSION_TTL_SECONDS = 60 * 60 * 24 * 7;
 const SCRYPT_OPTIONS = { N: 131072, r: 8, p: 1, maxmem: 256 * 1024 * 1024 };
 const MCP_READ_SCOPES = ['gascost:fuel:read', 'gascost:maintenance:read'];
-const MCP_SCOPES = [...MCP_READ_SCOPES, 'gascost:fuel:write'];
+const MCP_SCOPES = [...MCP_READ_SCOPES, 'gascost:fuel:write', 'gascost:odometer:read', 'gascost:odometer:write'];
 
 function normalizeUsername(value) {
   return String(value || '').trim().toLowerCase();

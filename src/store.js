@@ -2,6 +2,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { DatabaseSync } = require('node:sqlite');
+const { latestOdometer, compareEntriesChronologically } = require('../public/calculations');
 
 const FUEL_TYPES = ['Gasolina', 'Etanol', 'Diesel', 'GNV', 'Outro'];
 const MAINTENANCE_CATEGORIES = ['Óleo e filtros', 'Pneus', 'Freios', 'Revisão', 'Seguro', 'Impostos', 'Lavagem', 'Estacionamento', 'Pedágio', 'Outro'];
@@ -71,6 +72,9 @@ class FuelStore {
     this.db.exec(`
       PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;
       CREATE TABLE IF NOT EXISTS app_metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS odometer_readings (id TEXT PRIMARY KEY, vehicle_id TEXT NOT NULL REFERENCES vehicles(id), date TEXT NOT NULL, time TEXT NOT NULL DEFAULT '', odometer REAL NOT NULL, notes TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, updated_at TEXT);
+      CREATE INDEX IF NOT EXISTS idx_odometer_vehicle ON odometer_readings(vehicle_id, date, time);
+      CREATE TABLE IF NOT EXISTS odometer_requests (user_id INTEGER NOT NULL, request_key TEXT NOT NULL, payload TEXT NOT NULL, reading_id TEXT NOT NULL, PRIMARY KEY(user_id, request_key));
       CREATE TABLE IF NOT EXISTS mcp_fuel_requests (user_id INTEGER NOT NULL, request_key TEXT NOT NULL, payload TEXT NOT NULL, entry_id TEXT NOT NULL, PRIMARY KEY(user_id, request_key));
       CREATE TABLE IF NOT EXISTS vehicles (id TEXT PRIMARY KEY, user_id INTEGER, name TEXT NOT NULL, make TEXT NOT NULL DEFAULT '', model TEXT NOT NULL DEFAULT '', plate TEXT NOT NULL DEFAULT '', fuel_type TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT);
       CREATE TABLE IF NOT EXISTS fuel_entries (id TEXT PRIMARY KEY, vehicle_id TEXT NOT NULL REFERENCES vehicles(id) ON DELETE RESTRICT, date TEXT NOT NULL, time TEXT NOT NULL DEFAULT '', fuel_type TEXT NOT NULL, liters REAL NOT NULL, amount REAL NOT NULL, station TEXT NOT NULL DEFAULT '', notes TEXT NOT NULL DEFAULT '', odometer REAL, full_tank INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL, updated_at TEXT);
@@ -236,7 +240,65 @@ class FuelStore {
   removeMaintenance(userId, id) { return this.db.prepare(`DELETE FROM maintenance WHERE id = ?
     AND vehicle_id IN (SELECT id FROM vehicles WHERE user_id = ?)`).run(id, this.validUserId(userId)).changes > 0; }
 
-  backup(userId) { return { version: 2, exportedAt: new Date().toISOString(), vehicles: this.listVehicles(userId), fuelEntries: this.list(userId), maintenance: this.listMaintenance(userId) }; }
+  listOdometer(userId, vehicleId = '') {
+    return this.db.prepare(`SELECT o.* FROM odometer_readings o JOIN vehicles v ON v.id = o.vehicle_id
+      WHERE v.user_id = ? AND (? = '' OR o.vehicle_id = ?) ORDER BY o.date DESC, o.time DESC, o.created_at DESC, o.id DESC`)
+      .all(this.validUserId(userId), vehicleId, vehicleId).map(row => ({id:row.id, vehicleId:row.vehicle_id, date:row.date, time:row.time, odometer:row.odometer, notes:row.notes, createdAt:row.created_at, updatedAt:row.updated_at}));
+  }
+  getOdometer(userId, id) { return this.listOdometer(userId).find(row => row.id === id) || null; }
+  latestOdometer(userId, vehicleId) {
+    if (!this.vehicleExists(userId, vehicleId)) throw new Error('Veículo não encontrado.');
+    return latestOdometer(this.list(userId, vehicleId), this.listMaintenance(userId, vehicleId), this.listOdometer(userId, vehicleId));
+  }
+  validateOdometer(userId, input) {
+    const valid = {vehicleId:String(input.vehicleId || ''), date:validDate(input.date), time:validTime(input.time), odometer:optionalNumber(input.odometer, 'uma quilometragem'), notes:String(input.notes || '').trim().slice(0,240)};
+    if (valid.odometer === null) throw new Error('Informe o hodômetro.');
+    if (new Date(`${valid.date}T12:00:00Z`).toISOString().slice(0,10) !== valid.date) throw new Error('Data inválida.');
+    if (!this.vehicleExists(userId, valid.vehicleId)) throw new Error('Veículo não encontrado.');
+    return valid;
+  }
+  checkOdometerOrder(userId, valid, input, existing = null) {
+    const probe = {...valid, createdAt:existing?.createdAt || new Date().toISOString()};
+    const records = [...this.list(userId, valid.vehicleId), ...this.listMaintenance(userId, valid.vehicleId), ...this.listOdometer(userId, valid.vehicleId)]
+      .filter(row => row.id !== existing?.id && row.odometer !== null);
+    const previous = records.filter(row => compareEntriesChronologically(row, probe) < 0).sort((a,b)=>compareEntriesChronologically(b,a))[0];
+    const next = records.filter(row => compareEntriesChronologically(row, probe) > 0).sort(compareEntriesChronologically)[0];
+    if (((previous && valid.odometer < previous.odometer) || (next && valid.odometer > next.odometer)) && input.confirmInconsistent !== true) {
+      throw Object.assign(new Error('Quilometragem fora da sequência dos registros anteriores ou posteriores. Confira os dados e confirme apenas se estiverem corretos.'), {code:'ODOMETER_ORDER'});
+    }
+  }
+  createOdometer(userId, input) {
+    const owner = this.validUserId(userId);
+    const valid = this.validateOdometer(owner, input);
+    const key = String(input.idempotencyKey || '');
+    if (!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(key)) throw new Error('Informe uma chave UUID para o lançamento.');
+    const payload = JSON.stringify(valid);
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      const previous = this.db.prepare('SELECT * FROM odometer_requests WHERE user_id=? AND request_key=?').get(owner,key);
+      if (previous) {
+        if (previous.payload !== payload) throw new Error('Chave já usada com outros dados.');
+        const reading = this.getOdometer(owner,previous.reading_id);
+        if (!reading) throw new Error('Este registro já foi excluído e não será recriado automaticamente.');
+        this.db.exec('COMMIT'); return {registro:reading, criado:false};
+      }
+      this.checkOdometerOrder(owner,valid,input);
+      const id=crypto.randomUUID();
+      this.db.prepare('INSERT INTO odometer_readings (id,vehicle_id,date,time,odometer,notes,created_at) VALUES (?,?,?,?,?,?,?)')
+        .run(id,valid.vehicleId,valid.date,valid.time,valid.odometer,valid.notes,new Date().toISOString());
+      this.db.prepare('INSERT INTO odometer_requests VALUES (?,?,?,?)').run(owner,key,payload,id);
+      this.db.exec('COMMIT'); return {registro:this.getOdometer(owner,id),criado:true};
+    } catch(error) { this.db.exec('ROLLBACK'); throw error; }
+  }
+  updateOdometer(userId, id, input) {
+    const existing = this.getOdometer(userId,id); if (!existing) return null;
+    const valid=this.validateOdometer(userId,input); this.checkOdometerOrder(userId,valid,input,existing);
+    this.db.prepare('UPDATE odometer_readings SET vehicle_id=?,date=?,time=?,odometer=?,notes=?,updated_at=? WHERE id=?')
+      .run(valid.vehicleId,valid.date,valid.time,valid.odometer,valid.notes,new Date().toISOString(),id);
+    return this.getOdometer(userId,id);
+  }
+  removeOdometer(userId,id) { return this.db.prepare('DELETE FROM odometer_readings WHERE id=? AND vehicle_id IN (SELECT id FROM vehicles WHERE user_id=?)').run(id,this.validUserId(userId)).changes > 0; }
+  backup(userId) { return { version: 3, exportedAt: new Date().toISOString(), vehicles: this.listVehicles(userId), fuelEntries: this.list(userId), maintenance: this.listMaintenance(userId), odometerReadings:this.listOdometer(userId) }; }
   close() { if (this.db) this.db.close(); }
 }
 

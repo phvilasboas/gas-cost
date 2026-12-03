@@ -95,5 +95,10 @@
     };
   }
 
-  return { calculateConsumption, compareEntriesChronologically, compareEntriesNewestFirst };
+  function latestOdometer(entries = [], maintenance = [], readings = []) {
+    return [...entries, ...maintenance, ...readings].filter(hasOdometer)
+      .sort((a, b) => compareEntriesNewestFirst(a, b) || String(b.id || '').localeCompare(String(a.id || '')))[0] || null;
+  }
+
+  return { calculateConsumption, compareEntriesChronologically, compareEntriesNewestFirst, latestOdometer };
 }));

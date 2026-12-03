@@ -1,5 +1,5 @@
 const state = {
-  vehicles: [], entries: [], maintenance: [], selectedVehicleId: '',
+  vehicles: [], entries: [], maintenance: [], odometer: [], editingOdometerId:null, odometerKey:null, selectedVehicleId: '',
   period: 'month', fuel: 'all', editingId: null, editingVehicleId: null,
   filterYear: String(new Date().getFullYear()), filterMonth: 'all',
   editingMaintenanceId: null, deferredInstall: null, currentUser: null,
@@ -13,7 +13,7 @@ const integer = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 0 });
 const dateFormat = new Intl.DateTimeFormat('pt-BR', { day: '2-digit', month: 'short', year: 'numeric' });
 const monthFormat = new Intl.DateTimeFormat('pt-BR', { month: 'short' });
 const colors = { Gasolina: '#277c59', Etanol: '#e78546', Diesel: '#5d91a8', GNV: '#9b7cba', Outro: '#9a9588' };
-const { calculateConsumption, compareEntriesNewestFirst } = globalThis.GasCostCalculations;
+const { calculateConsumption, compareEntriesNewestFirst, latestOdometer } = globalThis.GasCostCalculations;
 
 function localDate() {
   const now = new Date();
@@ -76,7 +76,7 @@ function api(url, options = {}) {
   return fetch(url, options).then(async (response) => {
     if (response.status === 401) { location.replace('/'); throw new Error('Sessão encerrada.'); }
     const result = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(result.error || 'Não foi possível concluir a operação.');
+    if (!response.ok) throw Object.assign(new Error(result.error || 'Não foi possível concluir a operação.'),{code:result.code});
     return result;
   });
 }
@@ -84,6 +84,8 @@ function api(url, options = {}) {
 const scopeLabels = {
   'gascost:fuel:read': 'Combustível e análises',
   'gascost:fuel:write': 'Cadastrar abastecimentos (escrita)',
+  'gascost:odometer:read': 'Histórico de KM',
+  'gascost:odometer:write': 'Registrar KM (escrita)',
   'gascost:maintenance:read': 'Manutenções',
 };
 
@@ -185,6 +187,7 @@ function render() {
   renderMonthlyChart(allVehicleEntries);
   renderStations(periodEntries);
   renderMaintenance();
+  renderOdometer();
 }
 
 function renderFuelChart(entries, consumption) {
@@ -265,9 +268,8 @@ function maintenanceStatus(item, latestOdometer) {
 
 function renderMaintenance() {
   const items = vehicleMaintenance();
-  const odometers = vehicleEntries().map((entry) => entry.odometer).filter((value) => value !== null);
-  const latestOdometer = odometers.length ? Math.max(...odometers) : null;
-  const enriched = items.map((item) => ({ item, status: maintenanceStatus(item, latestOdometer) }))
+  const current = latestOdometer(vehicleEntries(), items, state.odometer.filter(row=>row.vehicleId===state.selectedVehicleId));
+  const enriched = items.map((item) => ({ item, status: maintenanceStatus(item, current?.odometer ?? null) }))
     .sort((a, b) => b.status.level - a.status.level || b.item.date.localeCompare(a.item.date));
   $('#maintenance-list').innerHTML = enriched.map(({ item, status }) => {
     const next = [item.nextDate && `até ${dateFormat.format(dateValue(item.nextDate))}`, item.nextOdometer !== null && `aos ${integer.format(item.nextOdometer)} km`].filter(Boolean).join(' ou ');
@@ -281,9 +283,51 @@ function renderMaintenance() {
 
 function fillVehicleSelectors() {
   const options = state.vehicles.map((vehicle) => `<option value="${vehicle.id}">${escapeHtml(vehicle.name)}${vehicle.plate ? ` · ${escapeHtml(vehicle.plate)}` : ''}</option>`).join('');
-  ['#vehicle-filter', '#entry-vehicle', '#maintenance-vehicle'].forEach((selector) => { $(selector).innerHTML = options; });
+  ['#vehicle-filter', '#entry-vehicle', '#maintenance-vehicle', '#odometer-vehicle'].forEach((selector) => { $(selector).innerHTML = options; });
   $('#vehicle-filter').value = state.selectedVehicleId; $('#entry-vehicle').value = state.selectedVehicleId; $('#maintenance-vehicle').value = state.selectedVehicleId;
 }
+
+function renderOdometer() {
+  const records=state.odometer.filter(row=>row.vehicleId===state.selectedVehicleId).sort(compareEntriesNewestFirst);
+  const current=latestOdometer(vehicleEntries(),vehicleMaintenance(),records);
+  $('#current-odometer').textContent=current ? `${number.format(current.odometer)} km` : 'Hodômetro não informado';
+  $('#current-odometer-date').textContent=current ? `Último registro: ${dateFormat.format(dateValue(current.date))}${current.time ? ` às ${current.time}` : ''}` : '';
+  $('#odometer-empty').hidden=records.length>0;
+  $('#odometer-list').innerHTML=records.map(row=>`<article class="maintenance-item"><span class="maintenance-icon">km</span><div class="maintenance-main"><strong>${number.format(row.odometer)} km</strong><small>${dateFormat.format(dateValue(row.date))} ${escapeHtml(row.time)}</small><small>${escapeHtml(row.notes)}</small></div><div class="entry-actions"><button type="button" class="edit-button" data-km-edit="${row.id}" aria-label="Editar KM">✎</button><button type="button" class="delete-button" data-km-delete="${row.id}" aria-label="Excluir KM">×</button></div></article>`).join('');
+}
+function openOdometerForm(row=null) {
+  const form=$('#odometer-form'); form.reset(); state.editingOdometerId=row?.id || null; state.odometerKey=crypto.randomUUID();
+  $('#odometer-error').textContent=''; $('#odometer-title').textContent=row ? 'Editar quilometragem' : 'Atualizar quilometragem';
+  form.elements.vehicleId.value=row?.vehicleId || state.selectedVehicleId;
+  form.elements.date.value=row?.date || localDate();
+  const now=new Date(); form.elements.time.value=row ? row.time : `${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}`;
+  form.elements.odometer.value=row?.odometer ?? ''; form.elements.notes.value=row?.notes || '';
+  $('#odometer-dialog').showModal();
+}
+$('#add-odometer').addEventListener('click',()=>openOdometerForm());
+$('#odometer-form').addEventListener('submit',async event=>{
+  event.preventDefault(); const form=event.currentTarget; const button=form.querySelector('[type="submit"]'); button.disabled=true;
+  const data={...Object.fromEntries(new FormData(form)),idempotencyKey:state.odometerKey};
+  const id=state.editingOdometerId;
+  const send=()=>api(id ? `/api/odometer/${id}` : '/api/odometer',{method:id ? 'PUT':'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
+  try {
+    let result;
+    try { result=await send(); } catch(error) {
+      if(error.code!=='ODOMETER_ORDER' || !confirm(`${error.message}\nDeseja salvar mesmo assim?`)) throw error;
+      data.confirmInconsistent=true; result=await send();
+    }
+    const row=id ? result : result.registro;
+    state.odometer=[row,...state.odometer.filter(item=>item.id!==row.id)];
+    closeDialog($('#odometer-dialog')); render(); toast('Quilometragem salva. Alertas atualizados.');
+  } catch(error) { $('#odometer-error').textContent=error.message; } finally { button.disabled=false; }
+});
+$('#odometer-list').addEventListener('click',async event=>{
+  const edit=event.target.closest('[data-km-edit]')?.dataset.kmEdit;
+  if(edit) { openOdometerForm(state.odometer.find(row=>row.id===edit)); return; }
+  const id=event.target.closest('[data-km-delete]')?.dataset.kmDelete;
+  if(!id || !confirm('Excluir este registro de KM?')) return;
+  try { await api(`/api/odometer/${id}`,{method:'DELETE'}); state.odometer=state.odometer.filter(row=>row.id!==id); render(); } catch(error) { toast(error.message); }
+});
 
 function openEntryForm(entry = null) {
   const form = $('#entry-form'); form.reset(); $('#form-error').textContent = ''; state.editingId = entry?.id || null;
@@ -402,7 +446,7 @@ $('#mcp-token-form').addEventListener('submit', async (event) => {
     const created = await api('/api/mcp-tokens', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
     state.revealedToken = created.token; $('#new-token-value').textContent = created.token; $('#new-token').hidden = false;
     state.mcpTokens = await api('/api/mcp-tokens'); renderAccessPanel(); form.reset();
-    form.querySelectorAll('[name="scopes"]').forEach((input) => { input.checked = input.value !== 'gascost:fuel:write'; });
+    form.querySelectorAll('[name="scopes"]').forEach((input) => { input.checked = ['gascost:fuel:read','gascost:maintenance:read'].includes(input.value); });
   } catch (error) { $('#mcp-token-error').textContent = error.message; }
 });
 
@@ -462,7 +506,7 @@ window.addEventListener('appinstalled', () => { state.deferredInstall = null; $(
 async function initialize() {
   try {
     const status = await api('/api/auth/status'); if (!status.authenticated) return location.replace('/'); state.currentUser = status.user; $('#current-user').textContent = status.user.username;
-    [state.vehicles, state.entries, state.maintenance] = await Promise.all([api('/api/vehicles'), api('/api/entries'), api('/api/maintenance')]);
+    [state.vehicles, state.entries, state.maintenance, state.odometer] = await Promise.all([api('/api/vehicles'), api('/api/entries'), api('/api/maintenance'), api('/api/odometer')]);
     restoreFilters();
     fillVehicleSelectors(); render();
     if (new URLSearchParams(location.search).get('novo') === '1') { openEntryForm(); history.replaceState({}, '', '/'); }

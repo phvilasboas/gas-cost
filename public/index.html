@@ -78,6 +78,13 @@
         </article>
       </section>
 
+      <section class="panel maintenance-panel" id="odometer-section">
+        <div class="panel-heading"><div><p class="eyebrow">QUILOMETRAGEM</p><h2 id="current-odometer">Hodômetro não informado</h2><small id="current-odometer-date"></small></div><button class="primary secondary-tone" id="add-odometer" type="button">＋ Atualizar KM</button></div>
+        <p>Registros de KM atualizam os alertas de manutenção, sem alterar o consumo. Histórico independente abaixo (todos os períodos).</p>
+        <div id="odometer-list" class="maintenance-list"></div>
+        <p id="odometer-empty" class="empty-state compact">Nenhum registro independente de KM.</p>
+      </section>
+
       <section class="panel maintenance-panel" id="maintenance-section">
         <div class="panel-heading"><div><p class="eyebrow">CUIDADOS E DESPESAS</p><h2>Manutenção do veículo</h2></div><button class="primary secondary-tone" id="add-maintenance" type="button">＋ Adicionar</button></div>
         <div id="maintenance-list" class="maintenance-list"></div>
@@ -90,6 +97,17 @@
       </section>
     </main>
   </div>
+
+  <dialog id="odometer-dialog"><form id="odometer-form" method="dialog">
+    <div class="dialog-heading"><h2 id="odometer-title">Atualizar quilometragem</h2><button class="icon-button" data-close-dialog type="button" aria-label="Fechar">×</button></div>
+    <div class="form-grid">
+      <label class="full">Veículo<select name="vehicleId" id="odometer-vehicle" required></select></label>
+      <label>Hodômetro (km)<input name="odometer" type="number" min="0" max="100000000" step="0.001" required></label>
+      <label>Data<input name="date" type="date" required></label>
+      <label>Hora (opcional)<input name="time" type="time"></label>
+      <label class="full">Observação (opcional)<textarea name="notes" maxlength="240" rows="2"></textarea></label>
+    </div><p id="odometer-error" class="form-error" role="alert"></p><div class="dialog-actions"><button class="secondary" data-close-dialog type="button">Cancelar</button><button class="primary" type="submit">Salvar KM</button></div>
+  </form></dialog>
 
   <dialog id="entry-dialog"><form id="entry-form" method="dialog">
     <div class="dialog-heading"><div><p class="eyebrow" id="form-eyebrow">NOVO REGISTRO</p><h2 id="form-title">Adicionar abastecimento</h2></div><button class="icon-button" data-close-dialog type="button" aria-label="Fechar">×</button></div>
@@ -137,6 +155,7 @@
           <label>Validade<select name="expiresInDays"><option value="90">90 dias</option><option value="180">180 dias</option><option value="365">1 ano</option></select></label>
           <fieldset class="scope-fieldset full"><legend>Permissões</legend><label><input name="scopes" type="checkbox" value="gascost:fuel:read" checked> Veículos, abastecimentos e análises</label><label><input name="scopes" type="checkbox" value="gascost:maintenance:read" checked> Manutenções e lembretes</label><label><input name="scopes" type="checkbox" value="gascost:fuel:write"> Cadastrar abastecimentos (escrita, sem editar ou excluir)</label></fieldset>
         </div>
+        <fieldset class="scope-fieldset"><legend>Quilometragem independente</legend><label><input name="scopes" type="checkbox" value="gascost:odometer:read"> Consultar histórico de KM</label><label><input name="scopes" type="checkbox" value="gascost:odometer:write"> Registrar KM (escrita, sem editar ou excluir)</label></fieldset>
         <p id="mcp-token-error" class="form-error" role="alert"></p>
         <div class="dialog-actions"><button class="primary" type="submit">Criar token pessoal</button></div>
       </form>
@@ -165,7 +184,7 @@
   </div></dialog>
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
-  <script src="/assets/calculations-v3.js" defer></script>
-  <script src="/assets/app-v13.js" defer></script>
+  <script src="/assets/calculations-v4.js" defer></script>
+  <script src="/assets/app-v14.js" defer></script>
 </body>
 </html>
