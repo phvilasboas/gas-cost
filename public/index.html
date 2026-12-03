@@ -140,6 +140,15 @@
 
   <dialog id="access-dialog" class="wide-dialog"><div class="access-dialog-content">
     <div class="dialog-heading"><div><p class="eyebrow">PERFIL E INTEGRAÇÕES</p><h2>Seus acessos</h2></div><button class="icon-button" data-close-dialog type="button" aria-label="Fechar">×</button></div>
+    <section class="access-section">
+      <div class="section-copy"><h3>Entrar com Google</h3><p id="google-link-status"></p></div>
+      <form id="google-link-form" class="access-form" hidden>
+        <p>Confirme a senha desta conta e escolha sua conta Google. Seus veículos e abastecimentos serão preservados. Uma conta Google já vinculada a outro usuário não pode ser usada aqui.</p>
+        <label>Senha atual<input name="password" type="password" autocomplete="current-password" maxlength="128" required></label>
+        <p id="google-link-error" class="form-error" role="alert"></p>
+        <button class="primary" type="submit">Vincular minha conta ao Google</button>
+      </form>
+    </section>
 
     <section class="access-section">
       <div class="section-copy"><h3>Aplicativos de IA · OAuth</h3><p>Conecte ChatGPT, Claude ou Gemini com https://gascost.vilasboas.it/mcp e autenticação OAuth. Escolha registro automático do cliente e entre com sua conta GasCost quando solicitado. No Gemini, a disponibilidade de aplicativos personalizados depende da sua conta.</p></div>
@@ -185,6 +194,6 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
   <script src="/assets/calculations-v5.js" defer></script>
-  <script src="/assets/app-v17.js" defer></script>
+  <script src="/assets/app-v18.js" defer></script>
 </body>
 </html>

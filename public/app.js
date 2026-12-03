@@ -110,6 +110,10 @@ function renderAccessPanel() {
 
 async function openAccessPanel() {
   try {
+    const google=await api('/api/profile/google');
+    $('#google-link-status').textContent=google.linked ? 'Sua conta já está vinculada ao Google.' : google.enabled ? 'Use o Google para entrar nesta mesma conta.' : 'Login Google indisponível no momento.';
+    $('#google-link-form').hidden=google.linked || !google.enabled;
+    $('#google-link-form').reset(); $('#google-link-error').textContent='';
     await loadOAuthConnections();
     const requests = [api('/api/mcp-tokens')];
     if (state.currentUser?.role === 'admin') requests.push(api('/api/users'));
@@ -474,6 +478,15 @@ $('#user-form').addEventListener('submit', async (event) => {
   } catch (error) { $('#user-error').textContent = error.message; }
 });
 
+$('#google-link-form').addEventListener('submit', async event => {
+  event.preventDefault(); const form=event.currentTarget, button=form.querySelector('button'); button.disabled=true;
+  $('#google-link-error').textContent='';
+  try {
+    const result=await api('/api/profile/google/link',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(Object.fromEntries(new FormData(form)))});
+    form.reset(); location.assign(result.redirect);
+  } catch(error) {form.reset(); $('#google-link-error').textContent=error.message;}
+  finally {button.disabled=false;}
+});
 $('#password-form').addEventListener('submit', async (event) => {
   event.preventDefault(); const form = event.currentTarget; const data = Object.fromEntries(new FormData(form));
   $('#password-error').textContent = '';
@@ -509,6 +522,13 @@ async function initialize() {
     [state.vehicles, state.entries, state.maintenance, state.odometer] = await Promise.all([api('/api/vehicles'), api('/api/entries'), api('/api/maintenance'), api('/api/odometer')]);
     restoreFilters();
     fillVehicleSelectors(); render();
+    const googleLink=new URLSearchParams(location.search).get('googleLink');
+    if (googleLink) {
+      await openAccessPanel();
+      if (googleLink === 'success') toast('Google vinculado. Seus dados foram preservados.');
+      else $('#google-link-error').textContent='Não foi possível vincular. A sessão pode ter expirado, o acesso pode ter sido cancelado ou o Google já está vinculado a outro usuário. Nenhum dado foi transferido.';
+      history.replaceState({},'', '/');
+    }
     if (new URLSearchParams(location.search).get('novo') === '1') { openEntryForm(); history.replaceState({}, '', '/'); }
     if ('serviceWorker' in navigator) navigator.serviceWorker.register('/service-worker.js').catch(() => {});
   } catch (error) { toast(error.message || 'Não foi possível carregar seus dados.'); }

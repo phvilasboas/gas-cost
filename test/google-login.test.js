@@ -37,8 +37,53 @@ async function fixture() {
     idToken=await sign(url.searchParams.get('nonce'),extra);
     return {...start,params:{state:url.searchParams.get('state'),code:'test-code'}};
   };
-  return {auth,owner,directory,login,begin,sign,keys,calls:()=>calls,close:()=>auth.close()};
+  const link = async (session,extra={}) => {
+    const start=await login.startLink(session,'senha anterior bem longa');
+    const url=new URL(start.url); idToken=await sign(url.searchParams.get('nonce'),extra);
+    return {...start,params:{state:url.searchParams.get('state'),code:'test-code'}};
+  };
+  return {auth,owner,directory,login,begin,link,sign,keys,calls:()=>calls,close:()=>auth.close()};
 }
+
+test('vinculação exige senha e sessão ativa, preserva usuário, veículos e abastecimentos',async()=>{
+  const f=await fixture(); const store=new FuelStore(path.join(f.directory,'app.db'));await store.init();
+  try {
+    const vehicle=await store.initializeUser(f.owner);
+    store.create(f.owner,{vehicleId:vehicle.id,date:'2026-12-03',fuelType:'Gasolina',liters:20,amount:120,fullTank:true,odometer:1000});
+    const before=store.backup(f.owner),session=f.auth.createSession(f.owner);
+    await assert.rejects(()=>f.login.startLink(session,'senha errada'));
+    await assert.rejects(()=>f.login.startLink('invalid','senha anterior bem longa'));
+    f.login.allowedEmails.clear(); // Linking an existing account is not a new beta signup.
+    const started=await f.link(session,{name:'Nome Google'});
+    const result=await f.login.finish(started.params,started.browser);
+    assert.equal(result.linked,true);assert.equal(result.user.id,f.owner);assert.equal(result.user.role,'admin');
+    assert.equal(result.user.username,'invited');assert.equal(result.user.displayName,'Nome Google');
+    assert.equal(f.auth.listUsers().length,1);
+    assert.deepEqual({...store.backup(f.owner),exportedAt:before.exportedAt},before);
+    assert.equal((await f.auth.authenticate('invited','senha anterior bem longa')).id,f.owner);
+    await assert.rejects(()=>f.login.finish(started.params,started.browser));
+    await assert.rejects(()=>f.login.startLink(session,'senha anterior bem longa'));
+    const again=await f.begin();assert.equal((await f.login.finish(again.params,again.browser)).user.id,f.owner);
+  } finally {store.close();f.close();}
+});
+
+test('vinculação não toma Google de outra conta e cancela após logout ou troca de senha',async()=>{
+  const f=await fixture();
+  try {
+    const separate=f.login.resolveUser({sub:'already-owned',email:'invited@gmail.com'});
+    const session=f.auth.createSession(f.owner);
+    const conflict=await f.link(session,{sub:'already-owned'});
+    await assert.rejects(()=>f.login.finish(conflict.params,conflict.browser),error=>error.linking===true);
+    assert.equal(f.login.linked(f.owner),false);assert.equal(f.login.linked(separate.id),true);
+    assert.equal(f.auth.listUsers().length,2);
+    const logout=await f.link(session);f.auth.deleteSession(session);
+    await assert.rejects(()=>f.login.finish(logout.params,logout.browser),/Sessão/);
+    const newSession=f.auth.createSession(f.owner), changed=await f.link(newSession);
+    await f.auth.changePassword(f.owner,'senha anterior bem longa','nova senha bastante longa');
+    await assert.rejects(()=>f.login.finish(changed.params,changed.browser),/Sessão/);
+    assert.equal(f.login.linked(f.owner),false);
+  } finally {f.close();}
+});
 
 test('Google cria apenas usuário convidado, preserva senha e dados antigos e reutiliza sub',async()=>{
   const f=await fixture();
@@ -167,7 +212,17 @@ test('HTTP Google: configuração, cookie Lax seguro, PKCE, falha sem sessão e 
     assert.equal(fail.status,303);
     assert.equal(fail.headers.get('location'),'/?googleError=1');
     assert.doesNotMatch(fail.headers.get('set-cookie'),/gas_session/);
-    assert.equal((await post('/api/auth/login',{username:'admin',password:'senha antiga bem longa'})).status,200);
+    const localLogin=await post('/api/auth/login',{username:'admin',password:'senha antiga bem longa'});
+    assert.equal(localLogin.status,200);
+    const sessionCookie=localLogin.headers.get('set-cookie').split(';')[0];
+    assert.equal((await post('/api/profile/google/link',{password:'senha antiga bem longa'})).status,401);
+    const linkRequest=(requestOrigin,password)=>fetch(base+'/api/profile/google/link',{method:'POST',headers:{Origin:requestOrigin,Cookie:sessionCookie,'Content-Type':'application/json'},body:JSON.stringify({password,userId:999})});
+    assert.equal((await linkRequest('https://evil.test','senha antiga bem longa')).status,403);
+    assert.equal((await linkRequest(origin,'errada')).status,400);
+    const linkResponse=await linkRequest(origin,'senha antiga bem longa');
+    assert.equal(linkResponse.status,200);
+    assert.match(linkResponse.headers.get('set-cookie'),/__Host-gas_google=/);
+    assert.equal(new URL((await linkResponse.json()).redirect).origin,'https://accounts.google.com');
     for(let i=0;i<9;i++) await fetch(base+'/api/auth/google/start',{redirect:'manual'});
     assert.equal((await fetch(base+'/api/auth/google/start',{redirect:'manual'})).status,429);
   } finally {child.kill();await new Promise(resolve=>child.exitCode!==null?resolve():child.once('exit',resolve));}

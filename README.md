@@ -4,6 +4,14 @@ Aplicação web responsiva para acompanhar combustível, consumo e manutenção 
 
 ## Login Google e cadastro automático no beta
 
+### Vincular uma conta existente
+
+Entre com o usuário e senha da conta que contém seus dados. Em **Perfil → Entrar com Google**, confirme sua senha atual e clique **Vincular minha conta ao Google**. Escolha a conta Google e conclua o login. O vínculo é adicionado ao mesmo ID de usuário, preservando senha, papel, veículos, abastecimentos, manutenção e permissões MCP. Não é necessário alterar credenciais ou callback no Google Console.
+
+A operação exige sessão autenticada, origem válida, confirmação da senha, state/cookie, PKCE e ID token verificado. O fluxo é de uso único e expira em 10 minutos; a sessão original deve continuar ativa até o retorno. Logout ou troca de senha durante o processo cancela a vinculação. Não há associação automática por e-mail. O limite de convites do beta se aplica a cadastros novos, não à vinculação de uma conta existente já autenticada.
+
+Cada usuário aceita um vínculo Google e cada identidade Google pertence a um único usuário. Se você já entrou pelo Google e criou uma conta separada, essa identidade não pode ser vinculada a outra conta por este fluxo. Nenhum dado é transferido, mesclado ou apagado para resolver conflitos. Esta versão não inclui desvinculação nem fusão de contas.
+
 O acesso por usuário/senha continua funcionando. Login Google cria uma conta **nova**, de perfil `user`, com veículo inicial próprio; não vincula nem migra contas antigas por e-mail. A identidade é vinculada ao `sub` verificado do Google. Contas Google não possuem senha local. Para acessar os dados de uma conta antiga, continue usando seu usuário e senha.
 
 ### Configuração no Google

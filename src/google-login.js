@@ -21,6 +21,9 @@ class GoogleLogin {
       CREATE TABLE IF NOT EXISTS google_login_pending (
       state_hash TEXT PRIMARY KEY, browser_hash TEXT NOT NULL, nonce TEXT NOT NULL, verifier TEXT NOT NULL,
       return_to TEXT NOT NULL, expires INTEGER NOT NULL);`);
+    const columns = this.db.prepare('PRAGMA table_info(google_login_pending)').all();
+    if (!columns.some(column => column.name === 'link_user_id')) this.db.exec('ALTER TABLE google_login_pending ADD COLUMN link_user_id INTEGER');
+    if (!columns.some(column => column.name === 'link_session_hash')) this.db.exec('ALTER TABLE google_login_pending ADD COLUMN link_session_hash TEXT');
   }
 
   start(returnTo = '/') {
@@ -29,12 +32,45 @@ class GoogleLogin {
     this.db.prepare('DELETE FROM google_login_pending WHERE expires <= ?').run(now());
     if (this.db.prepare('SELECT count(*) AS total FROM google_login_pending').get().total >= 1000) throw new Error('Tente novamente mais tarde.');
     const state = random(), browser = random(), nonce = random(), verifier = random();
-    this.db.prepare('INSERT INTO google_login_pending VALUES (?, ?, ?, ?, ?, ?)').run(digest(state), digest(browser), nonce, verifier, returnTo, now() + 600);
+    this.db.prepare('INSERT INTO google_login_pending (state_hash,browser_hash,nonce,verifier,return_to,expires) VALUES (?, ?, ?, ?, ?, ?)').run(digest(state), digest(browser), nonce, verifier, returnTo, now() + 600);
     const url = new URL('https://accounts.google.com/o/oauth2/v2/auth');
     url.search = new URLSearchParams({client_id:this.clientId, redirect_uri:this.redirectUri, response_type:'code',
       scope:'openid email profile', state, nonce, code_challenge:crypto.createHash('sha256').update(verifier).digest('base64url'),
       code_challenge_method:'S256', prompt:'select_account'}).toString();
     return {url:url.href, browser};
+  }
+
+  linked(userId) {
+    return Boolean(this.db.prepare('SELECT 1 FROM google_identities WHERE user_id=?').get(userId));
+  }
+
+  async startLink(session, password) {
+    const user = this.auth.getSession(session);
+    if (!user || !await this.auth.authenticate(user.username,password)) throw new Error('Confirme sua senha atual para vincular o Google.');
+    if (!this.auth.getSession(session)) throw new Error('Sessão expirada. Entre novamente.');
+    if (this.linked(user.id)) throw new Error('Esta conta já possui um Google vinculado.');
+    const started = this.start('/');
+    const state = new URL(started.url).searchParams.get('state');
+    this.db.prepare('UPDATE google_login_pending SET link_user_id=?,link_session_hash=? WHERE state_hash=?')
+      .run(user.id,this.auth.tokenHash(session),digest(state));
+    return started;
+  }
+
+  linkIdentity(identity, pending) {
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      if (!this.db.prepare('SELECT 1 FROM sessions WHERE token_hash=? AND user_id=? AND expires_at>?')
+        .get(pending.link_session_hash,pending.link_user_id,now())) throw new Error('Sessão expirada ou revogada.');
+      const bySubject=this.db.prepare('SELECT user_id FROM google_identities WHERE subject=?').get(identity.sub);
+      if ((bySubject && bySubject.user_id !== pending.link_user_id) ||
+          this.db.prepare('SELECT 1 FROM google_identities WHERE user_id=? AND subject<>?').get(pending.link_user_id,identity.sub)) {
+        throw new Error('Esta conta Google ou esta conta GasCost já possui outro vínculo.');
+      }
+      if (!bySubject) this.db.prepare('INSERT INTO google_identities VALUES (?,?,?,?)').run(identity.sub,pending.link_user_id,identity.email.toLowerCase(),now());
+      const user=this.resolveUser(identity);
+      this.db.exec('COMMIT');
+      return user;
+    } catch(error) {this.db.exec('ROLLBACK');throw error;}
   }
 
   async verify(idToken, nonce) {
@@ -76,14 +112,17 @@ class GoogleLogin {
     if (!this.enabled || !browser || !/^[A-Za-z0-9_-]{43}$/.test(params.state || '')) throw new Error('Login inválido ou expirado.');
     const pending = this.db.prepare('DELETE FROM google_login_pending WHERE state_hash = ? AND browser_hash = ? AND expires > ? RETURNING *')
       .get(digest(params.state),digest(browser),now());
-    if (!pending || params.error || typeof params.code !== 'string' || !params.code || params.code.length > 4096) throw new Error('Login inválido ou cancelado.');
+    if (!pending) throw new Error('Login inválido ou cancelado.');
+    try {
+    if (params.error || typeof params.code !== 'string' || !params.code || params.code.length > 4096) throw new Error('Login inválido ou cancelado.');
     const response = await this.fetch('https://oauth2.googleapis.com/token',{method:'POST', redirect:'error', signal:AbortSignal.timeout(8000),
       headers:{'Content-Type':'application/x-www-form-urlencoded'}, body:new URLSearchParams({client_id:this.clientId,client_secret:this.clientSecret,
         redirect_uri:this.redirectUri,code:params.code,code_verifier:pending.verifier,grant_type:'authorization_code'})});
     if (!response.ok) throw new Error('Não foi possível confirmar o login Google.');
     const tokens = await response.json();
     const identity = await this.verify(tokens.id_token,pending.nonce);
-    return {user:this.resolveUser(identity), returnTo:pending.return_to};
+    return {user:pending.link_user_id ? this.linkIdentity(identity,pending) : this.resolveUser(identity), returnTo:pending.link_user_id ? '/?googleLink=success' : pending.return_to, linked:Boolean(pending.link_user_id)};
+    } catch(error) {if(pending.link_user_id) error.linking=true;throw error;}
   }
 }
 

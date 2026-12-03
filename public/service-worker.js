@@ -1,5 +1,5 @@
-const CACHE = 'gascost-static-v18';
-const STATIC_FILES = ['/assets/styles-v6.css', '/assets/calculations-v5.js', '/assets/app-v17.js', '/assets/auth-v4.js', '/icon.svg', '/icon-192.png', '/icon-512.png', '/manifest.webmanifest'];
+const CACHE = 'gascost-static-v19';
+const STATIC_FILES = ['/assets/styles-v6.css', '/assets/calculations-v5.js', '/assets/app-v18.js', '/assets/auth-v5.js', '/icon.svg', '/icon-192.png', '/icon-512.png', '/manifest.webmanifest'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(STATIC_FILES)).then(() => self.skipWaiting()));

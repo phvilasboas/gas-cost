@@ -7,7 +7,10 @@ let setupRequired = false;
 async function initialize() {
   try {
     const status = await fetch('/api/auth/status').then((response) => response.json());
-    if (status.authenticated) return location.replace('/');
+    if (status.authenticated) {
+      const linked = new URLSearchParams(location.search).get('googleLink');
+      return location.replace(['success','error'].includes(linked) ? `/?googleLink=${linked}` : '/');
+    }
     setupRequired = status.setupRequired;
     document.querySelector('#google-access').hidden = !status.googleEnabled;
     if (new URLSearchParams(location.search).has('googleError')) error.textContent = 'Não foi possível entrar com Google. Confirme se seu e-mail está na lista do beta e tente novamente.';

@@ -188,9 +188,11 @@ async function serveStatic(urlPath, res) {
     '/assets/app-v15.js': '/app.js',
     '/assets/app-v16.js': '/app.js',
     '/assets/app-v17.js': '/app.js',
+    '/assets/app-v18.js': '/app.js',
     '/assets/oauth-v6.js': '/oauth.js',
     '/assets/oauth-v4.js': '/oauth.js',
     '/assets/auth-v4.js': '/auth.js',
+    '/assets/auth-v5.js': '/auth.js',
     '/assets/oauth-v5.js': '/oauth.js',
     '/assets/calculations-v5.js': '/calculations.js',
     '/assets/calculations-v4.js': '/calculations.js',
@@ -275,11 +277,11 @@ async function handler(req, res) {
         const result = await googleLogin.finish(Object.fromEntries(url.searchParams), browserCookie);
         await store.initializeUser(result.user.id);
         const token = auth.createSession(result.user.id);
-        console.info(JSON.stringify({event:'google_login_succeeded',userId:result.user.id}));
+        console.info(JSON.stringify({event:result.linked ? 'google_account_linked' : 'google_login_succeeded',userId:result.user.id}));
         return redirect(res,result.returnTo,[sessionCookie(token),googleCookie('',true)]);
-      } catch {
+      } catch (error) {
         console.info(JSON.stringify({event:'google_login_failed'}));
-        return redirect(res,'/?googleError=1',googleCookie('',true));
+        return redirect(res,error.linking ? '/?googleLink=error' : '/?googleError=1',googleCookie('',true));
       }
     }
     if (url.pathname === '/api/auth/status' && req.method === 'GET') {
@@ -318,6 +320,13 @@ async function handler(req, res) {
     }
     const user = currentUser(req);
     if (url.pathname.startsWith('/api/') && !user) return json(res, 401, { error: 'Faça login para continuar.' });
+    if (url.pathname === '/api/profile/google' && req.method === 'GET') return json(res,200,{enabled:googleLogin.enabled,linked:googleLogin.linked(user.id)});
+    if (url.pathname === '/api/profile/google/link' && req.method === 'POST') {
+      if (!loginAllowed(`google-link-ip:${clientIp(req)}`) || !loginAllowed(`google-link-user:${user.id}`,5)) return json(res,429,{error:'Muitas tentativas. Aguarde 15 minutos.'});
+      const body=await readBody(req);
+      const started=await googleLogin.startLink(sessionToken(req),body.password);
+      return json(res,200,{redirect:started.url},{'Set-Cookie':googleCookie(started.browser)});
+    }
     if (user && ['POST', 'PUT', 'DELETE'].includes(req.method)) {
       const category = url.pathname.match(/^\/api\/(users|mcp-tokens|oauth-connections|profile)(?:\/|$)/)?.[1];
       if (category) res.once('finish', () => console.info(JSON.stringify({
