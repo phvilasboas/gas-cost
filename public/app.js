@@ -117,12 +117,44 @@ async function openAccessPanel() {
     await loadOAuthConnections();
     const requests = [api('/api/mcp-tokens')];
     if (state.currentUser?.role === 'admin') requests.push(api('/api/users'));
+    if (state.currentUser?.role === 'admin') renderBeta(await api('/api/admin/beta'));
     const [tokens, users = []] = await Promise.all(requests);
     state.mcpTokens = tokens; state.users = users; state.revealedToken = '';
     $('#new-token').hidden = true; $('#new-token-value').textContent = '';
     renderAccessPanel(); $('#access-dialog').showModal();
   } catch (error) { toast(error.message); }
 }
+
+function renderBeta(beta) {
+  $('#beta-summary').textContent=`${beta.paused ? 'Novos cadastros pausados' : 'Cadastros por convite ativos'} · ${beta.registeredUsers} de ${beta.maxUsers} contas com Google · ${beta.invites.length} convites`;
+  $('#beta-settings-form').elements.maxUsers.value=beta.maxUsers;
+  $('#beta-settings-form').elements.paused.checked=beta.paused;
+  $('#beta-invites').innerHTML=beta.invites.length ? beta.invites.map(invite=>`<article class="access-row"><div><strong>${escapeHtml(invite.email)}</strong><small>${invite.registered ? `Já entrou · ${escapeHtml(invite.name || 'Conta criada')}` : 'Aguardando primeiro acesso'}</small></div><button type="button" class="delete-button" data-invite-id="${invite.id}">Remover convite</button></article>`).join('') : '<p>Nenhum convite cadastrado.</p>';
+}
+
+async function updateBeta(path,method,body) {
+  $('#beta-error').textContent='';
+  const options={method,headers:{'Content-Type':'application/json'}};
+  if(body) options.body=JSON.stringify(body);
+  renderBeta(await api(path,options));
+}
+$('#beta-settings-form').addEventListener('submit',async event=>{
+  event.preventDefault();const form=event.currentTarget,button=form.querySelector('button');button.disabled=true;
+  try {await updateBeta('/api/admin/beta','PUT',{maxUsers:Number(form.elements.maxUsers.value),paused:form.elements.paused.checked});toast('Configurações do beta salvas.');}
+  catch(error){$('#beta-error').textContent=error.message;}finally{button.disabled=false;}
+});
+$('#beta-invite-form').addEventListener('submit',async event=>{
+  event.preventDefault();const form=event.currentTarget,button=form.querySelector('button');button.disabled=true;
+  try{await updateBeta('/api/admin/beta/invites','POST',{email:form.elements.email.value});form.reset();toast('Convite cadastrado.');}
+  catch(error){$('#beta-error').textContent=error.message;}finally{button.disabled=false;}
+});
+$('#beta-invites').addEventListener('click',async event=>{
+  const button=event.target.closest('[data-invite-id]');if(!button)return;
+  if(!confirm('Remover este convite? Uma conta já criada continuará com acesso.'))return;
+  button.disabled=true;
+  try{await updateBeta(`/api/admin/beta/invites/${button.dataset.inviteId}`,'DELETE');}
+  catch(error){$('#beta-error').textContent=error.message;button.disabled=false;}
+});
 
 async function loadOAuthConnections() {
   const connections = await api('/api/oauth-connections');

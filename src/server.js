@@ -190,6 +190,7 @@ async function serveStatic(urlPath, res) {
     '/assets/app-v17.js': '/app.js',
     '/assets/app-v18.js': '/app.js',
     '/assets/app-v19.js': '/app.js',
+    '/assets/app-v20.js': '/app.js',
     '/assets/oauth-v6.js': '/oauth.js',
     '/assets/oauth-v4.js': '/oauth.js',
     '/assets/auth-v4.js': '/auth.js',
@@ -321,6 +322,18 @@ async function handler(req, res) {
     }
     const user = currentUser(req);
     if (url.pathname.startsWith('/api/') && !user) return json(res, 401, { error: 'Faça login para continuar.' });
+    if (url.pathname === '/api/admin/beta' || url.pathname.startsWith('/api/admin/beta/')) {
+      if (user.role !== 'admin') return json(res,403,{error:'Apenas administradores podem gerenciar o beta.'});
+      if (req.method !== 'GET' && !loginAllowed(`beta-admin:${user.id}`,60)) return json(res,429,{error:'Muitas alterações. Aguarde alguns minutos.'});
+      if (url.pathname === '/api/admin/beta' && req.method === 'GET') return json(res,200,googleLogin.beta.summary());
+      if (url.pathname === '/api/admin/beta' && req.method === 'PUT') googleLogin.beta.update(await readBody(req));
+      else if (url.pathname === '/api/admin/beta/invites' && req.method === 'POST') googleLogin.beta.add((await readBody(req)).email);
+      else if (req.method === 'DELETE' && /^\/api\/admin\/beta\/invites\/[a-f0-9-]{36}$/.test(url.pathname)) {
+        if (!googleLogin.beta.remove(url.pathname.split('/').at(-1))) return json(res,404,{error:'Convite não encontrado.'});
+      } else return json(res,404,{error:'Operação não encontrada.'});
+      console.info(JSON.stringify({event:'beta_admin_updated',userId:user.id,method:req.method}));
+      return json(res,200,googleLogin.beta.summary());
+    }
     if (url.pathname === '/api/profile/google' && req.method === 'GET') return json(res,200,{enabled:googleLogin.enabled,linked:googleLogin.linked(user.id)});
     if (url.pathname === '/api/profile/google/link' && req.method === 'POST') {
       if (!loginAllowed(`google-link-ip:${clientIp(req)}`) || !loginAllowed(`google-link-user:${user.id}`,5)) return json(res,429,{error:'Muitas tentativas. Aguarde 15 minutos.'});

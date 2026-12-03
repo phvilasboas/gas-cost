@@ -1,4 +1,5 @@
 const crypto = require('node:crypto');
+const {BetaStore} = require('./beta');
 const digest = value => crypto.createHash('sha256').update(String(value)).digest('hex');
 const random = () => crypto.randomBytes(32).toString('base64url');
 const now = () => Math.floor(Date.now() / 1000);
@@ -11,8 +12,6 @@ class GoogleLogin {
     this.clientSecret = clientSecret;
     this.redirectUri = `${new URL(origin).origin}/api/auth/google/callback`;
     this.enabled = Boolean(clientId && clientSecret && new URL(origin).protocol === 'https:');
-    this.allowedEmails = new Set(allowedEmails.split(',').map(email => email.trim().toLowerCase()).filter(Boolean));
-    this.maxUsers = Number.isInteger(Number(maxUsers)) && Number(maxUsers) > 0 ? Number(maxUsers) : 100;
     this.fetch = dependencies.fetch || fetch;
     this.keys = dependencies.keys;
     this.db.exec(`CREATE TABLE IF NOT EXISTS google_identities (
@@ -24,6 +23,7 @@ class GoogleLogin {
     const columns = this.db.prepare('PRAGMA table_info(google_login_pending)').all();
     if (!columns.some(column => column.name === 'link_user_id')) this.db.exec('ALTER TABLE google_login_pending ADD COLUMN link_user_id INTEGER');
     if (!columns.some(column => column.name === 'link_session_hash')) this.db.exec('ALTER TABLE google_login_pending ADD COLUMN link_session_hash TEXT');
+    this.beta = new BetaStore(this.db,allowedEmails,maxUsers);
   }
 
   start(returnTo = '/') {
@@ -67,6 +67,7 @@ class GoogleLogin {
         throw new Error('Esta conta Google ou esta conta GasCost já possui outro vínculo.');
       }
       if (!bySubject) this.db.prepare('INSERT INTO google_identities VALUES (?,?,?,?)').run(identity.sub,pending.link_user_id,identity.email.toLowerCase(),now());
+      this.beta.claim(identity.email.toLowerCase(),pending.link_user_id);
       const user=this.resolveUser(identity);
       this.db.exec('COMMIT');
       return user;
@@ -95,14 +96,15 @@ class GoogleLogin {
       if (displayName) this.db.prepare('UPDATE users SET display_name = ? WHERE id = ?').run(displayName,existing.user_id);
       return this.auth.getUser(existing.user_id);
     }
-    if (!this.auth.hasUsers() || !this.allowedEmails.has(email)) throw new Error('Cadastro Google restrito aos convidados do beta.');
+    if (!this.auth.hasUsers()) throw new Error('Cadastro Google indisponível.');
     this.db.exec('BEGIN IMMEDIATE');
     try {
-      if (this.db.prepare('SELECT count(*) AS total FROM google_identities').get().total >= this.maxUsers) throw new Error('Limite de participantes do beta atingido.');
+      this.beta.check(email);
       // Never link by email or promote a Google signup to administrator.
       const username = `google_${crypto.randomBytes(12).toString('hex')}`;
       const result = this.db.prepare("INSERT INTO users (username, password_hash, role, created_at) VALUES (?, 'google-only', 'user', ?)").run(username,Date.now());
       this.db.prepare('INSERT INTO google_identities VALUES (?, ?, ?, ?)').run(identity.sub,Number(result.lastInsertRowid),email,now());
+      this.beta.claim(email,Number(result.lastInsertRowid));
       this.db.prepare('UPDATE users SET display_name = ? WHERE id = ?').run(displayName || 'Conta Google',Number(result.lastInsertRowid));
       this.db.exec('COMMIT');
       return this.auth.getUser(Number(result.lastInsertRowid));

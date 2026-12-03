@@ -173,6 +173,16 @@
     </section>
 
     <section class="access-section" id="user-management" hidden>
+      <div class="section-copy"><h3>Beta por convite</h3><p>Autorize e-mails para novos cadastros Google. Adicionar um convite não envia e-mail. Os participantes devem acessar o site.</p></div>
+      <p id="beta-summary"></p>
+      <form id="beta-settings-form" class="access-form">
+        <div class="form-grid"><label>Limite de contas com Google<input name="maxUsers" type="number" min="1" max="100000" required></label><label><input name="paused" type="checkbox"> Pausar novos cadastros Google</label></div>
+        <p>Contas existentes continuam entrando. A pausa não bloqueia a vinculação do Google a uma conta existente.</p>
+        <button class="secondary" type="submit">Salvar configurações do beta</button>
+      </form>
+      <form id="beta-invite-form" class="access-form"><label>E-mail do convidado<input name="email" type="email" maxlength="254" required autocomplete="off"></label><button class="primary" type="submit">Adicionar convite</button></form>
+      <p id="beta-error" class="form-error" role="alert"></p>
+      <div id="beta-invites" class="access-list"></div>
       <div class="section-copy"><h3>Usuários</h3><p>Como administrador, você pode criar perfis independentes. Cada perfil recebe seu próprio veículo inicial e não enxerga os dados dos demais.</p></div>
       <form id="user-form" class="access-form">
         <div class="form-grid"><label>Usuário<input name="username" minlength="3" maxlength="40" autocomplete="off" required></label><label>Senha inicial<input name="password" type="password" minlength="12" maxlength="128" autocomplete="new-password" required><small>O usuário poderá alterá-la no próprio perfil.</small></label></div>
@@ -194,6 +204,6 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
   <script src="/assets/calculations-v5.js" defer></script>
-  <script src="/assets/app-v19.js" defer></script>
+  <script src="/assets/app-v20.js" defer></script>
 </body>
 </html>

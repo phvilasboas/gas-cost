@@ -38,7 +38,15 @@ chmod 600 .env
 docker compose up -d --force-recreate
 ```
 
-O botão **Entrar com Google** só aparece com ambas as credenciais, origem pública HTTPS e administrador já configurado. A publicação não ativa o Google sem suas credenciais. A lista `GOOGLE_BETA_EMAILS` permite somente novos cadastros desses e-mails verificados; vazia, bloqueia todos os novos cadastros. Não use `*`. Remover um e-mail da lista não desativa uma conta já criada. O teto conta apenas as contas Google. Para desativar todo login Google, remova as credenciais e recrie o container; isso não apaga contas nem encerra sessões existentes.
+O botão **Entrar com Google** só aparece com ambas as credenciais, origem pública HTTPS e administrador já configurado. A publicação não ativa o Google sem suas credenciais. `GOOGLE_BETA_EMAILS` e `GOOGLE_BETA_MAX_USERS` são importados uma única vez no SQLite, preservando a configuração inicial. Depois da migração, edite convites e limite pelo painel; alterações nessas variáveis não sobrescrevem as escolhas do administrador. Para desativar todo login Google, remova as credenciais e recrie o container; isso não apaga contas nem encerra sessões existentes.
+
+### Gerenciar o beta pelo painel
+
+Como administrador, abra **Perfil → Beta por convite** para adicionar/remover e-mails, ver quem já entrou, ajustar o limite e pausar novos cadastros Google. Os convites autorizam o cadastro, mas não enviam mensagens: compartilhe o endereço do site com os participantes. Se o projeto Google exigir usuários de teste, adicione-os também no Google Console.
+
+As alterações têm efeito imediato, inclusive nos logins Google ainda em andamento. Pausar o beta, reduzir o limite ou remover um convite não bloqueia contas existentes nem desvincula Google. O limite conta contas com Google, inclusive vínculos a usuários existentes, e só impede cadastros novos. Sem convites pendentes, ninguém novo entra. Um convite utilizado não pode criar outra conta; o status de uso permanece mesmo que o e-mail Google mude. Remover e adicionar novamente um convite é permitido.
+
+O painel e os endpoints `/api/admin/beta` e `/api/admin/beta/invites` são exclusivos de administradores; alterações exigem origem válida e têm limite de requisições. O banco `auth.db` persiste convites/configurações e já está coberto pelo backup completo. Registros de auditoria identificam o administrador e a operação sem registrar os e-mails.
 
 Cada login usa Authorization Code, PKCE S256, state vinculado a cookie HttpOnly/SameSite=Lax de 10 minutos, nonce e verificação criptográfica do ID token (assinatura RS256, emissor, audiência, validade e e-mail verificado). A sessão normal continua HttpOnly/SameSite=Strict. Códigos e tokens Google não são persistidos nem registrados em logs. Os estados temporários são de uso único, e tentativas têm limites por IP. O banco `auth.db` armazena a identidade e o e-mail da conta; os backups existentes já incluem essas tabelas.
 

@@ -53,7 +53,7 @@ test('vinculação exige senha e sessão ativa, preserva usuário, veículos e a
     const before=store.backup(f.owner),session=f.auth.createSession(f.owner);
     await assert.rejects(()=>f.login.startLink(session,'senha errada'));
     await assert.rejects(()=>f.login.startLink('invalid','senha anterior bem longa'));
-    f.login.allowedEmails.clear(); // Linking an existing account is not a new beta signup.
+    for(const invite of f.login.beta.summary().invites) f.login.beta.remove(invite.id);
     const started=await f.link(session,{name:'Nome Google'});
     const result=await f.login.finish(started.params,started.browser);
     assert.equal(result.linked,true);assert.equal(result.user.id,f.owner);assert.equal(result.user.role,'admin');
@@ -109,7 +109,7 @@ test('Google cria apenas usuário convidado, preserva senha e dados antigos e re
     assert.equal(f.auth.getSession(session).id,result.user.id);
     assert.equal(f.auth.getSession(session).displayName,'Pedro Silva');
     const again=await f.begin({email:'changed@gmail.com',name:'Pedro Atualizado'});
-    f.login.allowedEmails.clear();
+    for(const invite of f.login.beta.summary().invites) f.login.beta.remove(invite.id);
     assert.equal((await f.login.finish(again.params,again.browser)).user.id,result.user.id);
     assert.equal(f.auth.listUsers().length,2);
     assert.equal(f.auth.getSession(session).displayName,'Pedro Atualizado');
@@ -173,8 +173,9 @@ test('Google bloqueia CSRF, replay, fluxo expirado, cadastro não convidado e li
     await assert.rejects(()=>f.login.finish(expired.params,expired.browser));
     const denied=await f.begin({sub:'uninvited',email:'other@gmail.com'});
     await assert.rejects(()=>f.login.finish(denied.params,denied.browser),/convidados/);
-    f.login.maxUsers=1;
-    const quota=await f.begin({sub:'another-subject'});
+    f.login.beta.update({paused:false,maxUsers:1});
+    f.login.beta.add('another@gmail.com');
+    const quota=await f.begin({sub:'another-subject',email:'another@gmail.com'});
     await assert.rejects(()=>f.login.finish(quota.params,quota.browser),/Limite/);
     for(const target of ['https://evil.test','//evil.test','/oauth/authorize?x=\r\nLocation:evil']) {
       const state=f.login.start(target);
