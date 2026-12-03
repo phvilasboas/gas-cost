@@ -11,6 +11,8 @@ async function initialize() {
   $('#error').textContent = '';
   try {
     const status = await request('/api/auth/status');
+    $('#google-access').hidden = !status.googleEnabled;
+    $('#google-login').href = `/api/auth/google/start?returnTo=${encodeURIComponent(location.pathname + location.search)}`;
     $('#loading').hidden = true;
     if (!status.authenticated) {
       if (status.setupRequired) throw new Error('O administrador precisa configurar o GasCost antes de conectar.');

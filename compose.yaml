@@ -14,6 +14,10 @@ services:
       BOOTSTRAP_TOKEN: "${BOOTSTRAP_TOKEN:-}"
       APP_TIMEZONE: "America/Sao_Paulo"
       UV_THREADPOOL_SIZE: "2"
+      GOOGLE_CLIENT_ID: "${GOOGLE_CLIENT_ID:-}"
+      GOOGLE_CLIENT_SECRET: "${GOOGLE_CLIENT_SECRET:-}"
+      GOOGLE_BETA_EMAILS: "${GOOGLE_BETA_EMAILS:-}"
+      GOOGLE_BETA_MAX_USERS: "${GOOGLE_BETA_MAX_USERS:-100}"
     volumes:
       - gas-cost-data:/app/data
     read_only: true

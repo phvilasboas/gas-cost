@@ -5,6 +5,7 @@ const { FuelStore } = require('./store');
 const { AuthStore, SESSION_TTL_SECONDS } = require('./auth');
 const { createMcpEndpoint } = require('./mcp');
 const { OAuthStore } = require('./oauth');
+const { GoogleLogin } = require('./google-login');
 
 const PORT = Number(process.env.PORT || 3000);
 const HOST = process.env.HOST || '0.0.0.0';
@@ -19,6 +20,7 @@ const store = new FuelStore(APP_DB_FILE, DATA_FILE);
 let auth;
 let mcpEndpoint;
 let oauth;
+let googleLogin;
 const OAUTH_ORIGIN = PUBLIC_ORIGIN || `http://127.0.0.1:${PORT}`;
 const loginAttempts = new Map();
 const mcpRequests = new Map();
@@ -68,6 +70,16 @@ function sessionCookie(token, clear = false) {
 function sessionToken(req) {
   const parsed = cookies(req);
   return parsed['__Host-gas_session'] || parsed.gas_session;
+}
+
+function googleCookie(value = '', clear = false) {
+  const secure = process.env.COOKIE_SECURE === 'true';
+  return `${secure ? '__Host-' : ''}gas_google=${value}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${clear ? 0 : 600}${secure ? '; Secure' : ''}`;
+}
+
+function redirect(res, target, setCookie) {
+  res.writeHead(303, {...securityHeaders(), 'Cache-Control':'no-store', Location:target, ...(setCookie ? {'Set-Cookie':setCookie} : {})});
+  res.end();
 }
 
 function currentUser(req) { return auth.getSession(sessionToken(req)); }
@@ -176,6 +188,8 @@ async function serveStatic(urlPath, res) {
     '/assets/app-v15.js': '/app.js',
     '/assets/app-v16.js': '/app.js',
     '/assets/oauth-v4.js': '/oauth.js',
+    '/assets/auth-v4.js': '/auth.js',
+    '/assets/oauth-v5.js': '/oauth.js',
     '/assets/calculations-v5.js': '/calculations.js',
     '/assets/calculations-v4.js': '/calculations.js',
     '/assets/oauth-v3.js': '/oauth.js',
@@ -244,9 +258,30 @@ async function handler(req, res) {
       return;
     }
     if (!validateOrigin(req)) return json(res, 403, { error: 'Origem da requisição não permitida.' });
+    if (url.pathname === '/api/auth/google/start' && req.method === 'GET') {
+      if (!googleLogin.enabled || !auth.hasUsers()) return json(res,503,{error:'Login Google ainda não configurado.'});
+      if (!loginAllowed(`google:${clientIp(req)}`)) return json(res,429,{error:'Muitas tentativas. Aguarde 15 minutos.'});
+      const started = googleLogin.start(url.searchParams.get('returnTo') || '/');
+      return redirect(res,started.url,googleCookie(started.browser));
+    }
+    if (url.pathname === '/api/auth/google/callback' && req.method === 'GET') {
+      try {
+        if (!loginAllowed(`google-callback:${clientIp(req)}`,20)) throw new Error('Limite de tentativas.');
+        const parsed = cookies(req);
+        const browserCookie = parsed[process.env.COOKIE_SECURE === 'true' ? '__Host-gas_google' : 'gas_google'];
+        const result = await googleLogin.finish(Object.fromEntries(url.searchParams), browserCookie);
+        await store.initializeUser(result.user.id);
+        const token = auth.createSession(result.user.id);
+        console.info(JSON.stringify({event:'google_login_succeeded',userId:result.user.id}));
+        return redirect(res,result.returnTo,[sessionCookie(token),googleCookie('',true)]);
+      } catch {
+        console.info(JSON.stringify({event:'google_login_failed'}));
+        return redirect(res,'/?googleError=1',googleCookie('',true));
+      }
+    }
     if (url.pathname === '/api/auth/status' && req.method === 'GET') {
       const user = currentUser(req);
-      return json(res, 200, { setupRequired: !auth.hasUsers(), authenticated: Boolean(user), user });
+      return json(res, 200, { setupRequired: !auth.hasUsers(), authenticated: Boolean(user), user, googleEnabled:googleLogin.enabled && auth.hasUsers() });
     }
     if (url.pathname === '/api/auth/setup' && req.method === 'POST') {
       const body = await readBody(req);
@@ -373,6 +408,8 @@ async function handler(req, res) {
 store.init().then(async () => {
   auth = new AuthStore(AUTH_DB_FILE);
   oauth = new OAuthStore(auth, OAUTH_ORIGIN);
+  googleLogin = new GoogleLogin(auth,{clientId:process.env.GOOGLE_CLIENT_ID,clientSecret:process.env.GOOGLE_CLIENT_SECRET,
+    origin:OAUTH_ORIGIN,allowedEmails:process.env.GOOGLE_BETA_EMAILS,maxUsers:process.env.GOOGLE_BETA_MAX_USERS || 100});
   const firstUser = auth.getFirstUser();
   if (firstUser) await store.initializeUser(firstUser.id, { claimUnowned: true });
   mcpEndpoint = createMcpEndpoint({ store, authStore: auth, oauth, timeZone: APP_TIMEZONE, secureCookies: process.env.COOKIE_SECURE === 'true' });

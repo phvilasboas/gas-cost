@@ -2,6 +2,42 @@
 
 Aplicação web responsiva para acompanhar combustível, consumo e manutenção de um ou mais veículos. Os dados ficam persistidos em um volume do Docker.
 
+## Login Google e cadastro automático no beta
+
+O acesso por usuário/senha continua funcionando. Login Google cria uma conta **nova**, de perfil `user`, com veículo inicial próprio; não vincula nem migra contas antigas por e-mail. A identidade é vinculada ao `sub` verificado do Google. Contas Google não possuem senha local. Para acessar os dados de uma conta antiga, continue usando seu usuário e senha.
+
+### Configuração no Google
+
+1. No [Google Cloud Console](https://console.cloud.google.com/), crie/selecione um projeto e configure **Google Auth Platform**: nome GasCost, contato de suporte e público externo. Para o beta, mantenha **Testing** e adicione os participantes em **Test users**, quando essa configuração estiver disponível. Configure apenas os escopos `openid` e `email`.
+2. Em **Clients**, crie um cliente OAuth do tipo **Web application**. Cadastre exatamente esta URI de redirecionamento: `https://gascost.vilasboas.it/api/auth/google/callback`.
+3. O fluxo é por redirecionamento no servidor: não precisa cadastrar origem JavaScript nem habilitar APIs de Gmail/Drive. Use `vilasboas.it` como domínio autorizado se solicitado. Preencha os dados de marca/privacidade exigidos pelo console com informações reais antes da abertura pública.
+4. Guarde o Client ID e o Client secret no servidor, sem enviar o segredo por chat nem incluí-lo no Git. Referências: [OpenID Connect](https://developers.google.com/identity/openid-connect/openid-connect) e [OAuth para aplicações web](https://developers.google.com/identity/protocols/oauth2/web-server).
+
+No RESAN, edite `/opt/projetos/gas-cost/.env` preservando as configurações existentes:
+
+```dotenv
+GOOGLE_CLIENT_ID=seu-client-id.apps.googleusercontent.com
+GOOGLE_CLIENT_SECRET=seu-client-secret
+GOOGLE_BETA_EMAILS=pessoa1@gmail.com,pessoa2@gmail.com
+GOOGLE_BETA_MAX_USERS=100
+```
+
+Depois execute:
+
+```sh
+cd /opt/projetos/gas-cost
+chmod 600 .env
+docker compose up -d --force-recreate
+```
+
+O botão **Entrar com Google** só aparece com ambas as credenciais, origem pública HTTPS e administrador já configurado. A publicação não ativa o Google sem suas credenciais. A lista `GOOGLE_BETA_EMAILS` permite somente novos cadastros desses e-mails verificados; vazia, bloqueia todos os novos cadastros. Não use `*`. Remover um e-mail da lista não desativa uma conta já criada. O teto conta apenas as contas Google. Para desativar todo login Google, remova as credenciais e recrie o container; isso não apaga contas nem encerra sessões existentes.
+
+Cada login usa Authorization Code, PKCE S256, state vinculado a cookie HttpOnly/SameSite=Lax de 10 minutos, nonce e verificação criptográfica do ID token (assinatura RS256, emissor, audiência, validade e e-mail verificado). A sessão normal continua HttpOnly/SameSite=Strict. Códigos e tokens Google não são persistidos nem registrados em logs. Os estados temporários são de uso único, e tentativas têm limites por IP. O banco `auth.db` armazena a identidade e o e-mail da conta; os backups existentes já incluem essas tabelas.
+
+O login Google também está disponível na autorização das conexões MCP e retorna ao consentimento. Autenticar com Google **não concede permissões MCP automaticamente**: o usuário ainda precisa aprovar os escopos da conexão.
+
+Mantenha os caminhos `/api/auth/google/*` fora do cache Cloudflare e encaminhados pelo HAProxy. A aplicação já retorna `Cache-Control: no-store`. Após configurar, valide com um participante convidado: entrar, criar veículo inicial, sair/entrar novamente e confirmar que um e-mail não convidado não consegue criar conta. Os testes automatizados usam tokens assinados de teste; a validação real no Google depende das suas credenciais.
+
 O painel inclui:
 
 - cadastro e edição de abastecimentos com data, hora opcional, hodômetro e tanque completo ou parcial;

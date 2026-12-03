@@ -9,6 +9,8 @@ async function initialize() {
     const status = await fetch('/api/auth/status').then((response) => response.json());
     if (status.authenticated) return location.replace('/');
     setupRequired = status.setupRequired;
+    document.querySelector('#google-access').hidden = !status.googleEnabled;
+    if (new URLSearchParams(location.search).has('googleError')) error.textContent = 'Não foi possível entrar com Google. Confirme se seu e-mail está na lista do beta e tente novamente.';
     if (setupRequired) {
       document.querySelector('#auth-eyebrow').textContent = 'PRIMEIRO ACESSO';
       document.querySelector('#auth-title').textContent = 'Crie sua conta';

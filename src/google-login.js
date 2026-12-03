@@ -1,0 +1,85 @@
+const crypto = require('node:crypto');
+const digest = value => crypto.createHash('sha256').update(String(value)).digest('hex');
+const random = () => crypto.randomBytes(32).toString('base64url');
+const now = () => Math.floor(Date.now() / 1000);
+
+class GoogleLogin {
+  constructor(auth, {clientId = '', clientSecret = '', origin, allowedEmails = '', maxUsers = 100}, dependencies = {}) {
+    this.auth = auth;
+    this.db = auth.db;
+    this.clientId = clientId;
+    this.clientSecret = clientSecret;
+    this.redirectUri = `${new URL(origin).origin}/api/auth/google/callback`;
+    this.enabled = Boolean(clientId && clientSecret && new URL(origin).protocol === 'https:');
+    this.allowedEmails = new Set(allowedEmails.split(',').map(email => email.trim().toLowerCase()).filter(Boolean));
+    this.maxUsers = Number.isInteger(Number(maxUsers)) && Number(maxUsers) > 0 ? Number(maxUsers) : 100;
+    this.fetch = dependencies.fetch || fetch;
+    this.keys = dependencies.keys;
+    this.db.exec(`CREATE TABLE IF NOT EXISTS google_identities (
+      subject TEXT PRIMARY KEY, user_id INTEGER NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,
+      email TEXT NOT NULL, created_at INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS google_login_pending (
+      state_hash TEXT PRIMARY KEY, browser_hash TEXT NOT NULL, nonce TEXT NOT NULL, verifier TEXT NOT NULL,
+      return_to TEXT NOT NULL, expires INTEGER NOT NULL);`);
+  }
+
+  start(returnTo = '/') {
+    if (!this.enabled || !this.auth.hasUsers()) throw new Error('Login Google indisponível.');
+    if (returnTo !== '/' && !(returnTo.startsWith('/oauth/authorize?') && !/[\r\n\\]/.test(returnTo) && returnTo.length <= 8192)) returnTo = '/';
+    this.db.prepare('DELETE FROM google_login_pending WHERE expires <= ?').run(now());
+    if (this.db.prepare('SELECT count(*) AS total FROM google_login_pending').get().total >= 1000) throw new Error('Tente novamente mais tarde.');
+    const state = random(), browser = random(), nonce = random(), verifier = random();
+    this.db.prepare('INSERT INTO google_login_pending VALUES (?, ?, ?, ?, ?, ?)').run(digest(state), digest(browser), nonce, verifier, returnTo, now() + 600);
+    const url = new URL('https://accounts.google.com/o/oauth2/v2/auth');
+    url.search = new URLSearchParams({client_id:this.clientId, redirect_uri:this.redirectUri, response_type:'code',
+      scope:'openid email', state, nonce, code_challenge:crypto.createHash('sha256').update(verifier).digest('base64url'),
+      code_challenge_method:'S256', prompt:'select_account'}).toString();
+    return {url:url.href, browser};
+  }
+
+  async verify(idToken, nonce) {
+    const {jwtVerify, createRemoteJWKSet} = await import('jose');
+    this.keys ||= createRemoteJWKSet(new URL('https://www.googleapis.com/oauth2/v3/certs'), {timeoutDuration:5000});
+    const {payload} = await jwtVerify(idToken, this.keys, {algorithms:['RS256'], issuer:['https://accounts.google.com','accounts.google.com'],
+      audience:this.clientId, requiredClaims:['exp','iat','sub','nonce','email','email_verified'], maxTokenAge:'10m'});
+    if (payload.nonce !== nonce || payload.email_verified !== true || typeof payload.sub !== 'string' || !payload.sub || payload.sub.length > 255 ||
+        typeof payload.email !== 'string' || payload.email.length > 254 || !payload.email.includes('@') ||
+        (payload.azp !== undefined && payload.azp !== this.clientId) || (Array.isArray(payload.aud) && payload.aud.length > 1 && payload.azp !== this.clientId)) {
+      throw new Error('Identidade Google inválida.');
+    }
+    return payload;
+  }
+
+  resolveUser(identity) {
+    const email = identity.email.toLowerCase();
+    const existing = this.db.prepare('SELECT user_id FROM google_identities WHERE subject = ?').get(identity.sub);
+    if (existing) return this.auth.getUser(existing.user_id);
+    if (!this.auth.hasUsers() || !this.allowedEmails.has(email)) throw new Error('Cadastro Google restrito aos convidados do beta.');
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      if (this.db.prepare('SELECT count(*) AS total FROM google_identities').get().total >= this.maxUsers) throw new Error('Limite de participantes do beta atingido.');
+      // Never link by email or promote a Google signup to administrator.
+      const username = `google_${crypto.randomBytes(12).toString('hex')}`;
+      const result = this.db.prepare("INSERT INTO users (username, password_hash, role, created_at) VALUES (?, 'google-only', 'user', ?)").run(username,Date.now());
+      this.db.prepare('INSERT INTO google_identities VALUES (?, ?, ?, ?)').run(identity.sub,Number(result.lastInsertRowid),email,now());
+      this.db.exec('COMMIT');
+      return this.auth.getUser(Number(result.lastInsertRowid));
+    } catch (error) {this.db.exec('ROLLBACK'); throw error;}
+  }
+
+  async finish(params, browser) {
+    if (!this.enabled || !browser || !/^[A-Za-z0-9_-]{43}$/.test(params.state || '')) throw new Error('Login inválido ou expirado.');
+    const pending = this.db.prepare('DELETE FROM google_login_pending WHERE state_hash = ? AND browser_hash = ? AND expires > ? RETURNING *')
+      .get(digest(params.state),digest(browser),now());
+    if (!pending || params.error || typeof params.code !== 'string' || !params.code || params.code.length > 4096) throw new Error('Login inválido ou cancelado.');
+    const response = await this.fetch('https://oauth2.googleapis.com/token',{method:'POST', redirect:'error', signal:AbortSignal.timeout(8000),
+      headers:{'Content-Type':'application/x-www-form-urlencoded'}, body:new URLSearchParams({client_id:this.clientId,client_secret:this.clientSecret,
+        redirect_uri:this.redirectUri,code:params.code,code_verifier:pending.verifier,grant_type:'authorization_code'})});
+    if (!response.ok) throw new Error('Não foi possível confirmar o login Google.');
+    const tokens = await response.json();
+    const identity = await this.verify(tokens.id_token,pending.nonce);
+    return {user:this.resolveUser(identity), returnTo:pending.return_to};
+  }
+}
+
+module.exports = {GoogleLogin};

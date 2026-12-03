@@ -1,10 +1,11 @@
 <!doctype html>
 <html lang="pt-BR">
-<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Conectar aplicativo de IA — GasCost</title><link rel="stylesheet" href="/assets/styles-v5.css"><script src="/assets/oauth-v4.js" defer></script></head>
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Conectar aplicativo de IA — GasCost</title><link rel="stylesheet" href="/assets/styles-v5.css"><script src="/assets/oauth-v5.js" defer></script></head>
 <body class="auth-body"><main class="auth-panel" style="min-height:100vh"><div class="auth-card">
   <p class="eyebrow">GASCOST · CONEXÃO PESSOAL</p><h2 id="connection-title">Conectar aplicativo de IA</h2>
   <p id="loading">Verificando conexão…</p>
   <form id="login" hidden><p>Entre na conta GasCost que deseja conectar.</p>
+    <p id="google-access" hidden><a id="google-login" class="secondary" href="/api/auth/google/start">Entrar com Google</a></p>
     <label>Usuário<input name="username" autocomplete="username" maxlength="40" required></label>
     <label>Senha<input name="password" type="password" autocomplete="current-password" maxlength="128" required></label>
     <button class="primary auth-submit" type="submit">Entrar</button>

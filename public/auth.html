@@ -25,6 +25,7 @@
           <p class="eyebrow" id="auth-eyebrow">BEM-VINDO DE VOLTA</p>
           <h2 id="auth-title">Acesse sua conta</h2>
           <p id="auth-description">Entre para visualizar seu painel de combustível.</p>
+          <p id="google-access" hidden><a class="secondary" href="/api/auth/google/start">Entrar com Google</a><br><small>Beta por convite. No primeiro acesso, criamos uma conta separada. Contas por senha continuam disponíveis abaixo.</small></p>
           <label>Usuário<input name="username" autocomplete="username" minlength="3" maxlength="40" required autofocus></label>
           <label>Senha<input name="password" type="password" autocomplete="current-password" minlength="12" maxlength="128" required></label>
           <label id="bootstrap-field" hidden>Token de configuração<input name="bootstrapToken" type="password" autocomplete="off" maxlength="256"></label>
@@ -35,6 +36,6 @@
       </form>
     </section>
   </main>
-  <script src="/assets/auth-v3.js" defer></script>
+  <script src="/assets/auth-v4.js" defer></script>
 </body>
 </html>
