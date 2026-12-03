@@ -146,7 +146,7 @@ function render() {
   const visible = periodEntries.filter((entry) => state.fuel === 'all' || entry.fuelType === state.fuel);
   const total = periodEntries.reduce((sum, entry) => sum + entry.amount, 0);
   const liters = periodEntries.reduce((sum, entry) => sum + entry.liters, 0);
-  const allConsumption = calculateConsumption(allVehicleEntries);
+  const allConsumption = calculateConsumption(allVehicleEntries, state.odometer.filter(row => row.vehicleId === state.selectedVehicleId));
   const periodSamples = allConsumption.samples.filter(inPeriod);
   const sampleDistance = periodSamples.reduce((sum, sample) => sum + sample.distance, 0);
   const sampleLiters = periodSamples.reduce((sum, sample) => sum + sample.liters, 0);
@@ -162,7 +162,7 @@ function render() {
   $('#cost-per-km').textContent = costPerKm ? `${money.format(costPerKm)} por km` : 'Complete dois tanques com hodômetro';
   const estimate = allConsumption.estimates.filter(inPeriod).at(-1);
   $('#consumption-estimate').hidden = !estimate;
-  $('#estimate-value').textContent = estimate ? `≈ ${number.format(estimate.kmPerLiter)} km/L` : '';
+  $('#estimate-value').textContent = estimate ? (estimate.kmPerLiter === null ? `${integer.format(estimate.distance)} km percorridos` : `≈ ${number.format(estimate.kmPerLiter)} km/L`) : '';
   $('#estimate-details').textContent = estimate
     ? `${integer.format(estimate.distance)} km / ${number.format(estimate.liters)} L abastecidos, de ${dateFormat.format(dateValue(estimate.fromDate))} até ${dateFormat.format(dateValue(estimate.date))}. ${estimate.startsFull ? 'Desde o último tanque completo.' : 'Referência inicial parcial.'} Não considera a variação do combustível restante no tanque. Ao completar com hodômetro, o ciclo será recalculado como consumo medido.`
     : '';

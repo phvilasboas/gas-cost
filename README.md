@@ -24,7 +24,7 @@ Os alertas usam o último hodômetro informado entre abastecimentos, manutençõ
 
 Ferramentas: `listar_quilometragens` (leitura) e `registrar_quilometragem` (escrita). O cadastro exige `vehicleId`, `odometer`, `date` e `idempotencyKey` UUID; `time` e `notes` são opcionais. Repetições devem reutilizar a mesma chave e dados. Somente após confirmação do usuário, use `confirmInconsistent: true` para uma leitura fora da sequência. O MCP não edita nem exclui KM.
 
-Os registros independentes não entram nos ciclos nem nas estimativas de consumo. São persistidos no mesmo `gascost.db`; o backup JSON versão 3 inclui `odometerReadings`, e o backup completo do volume inclui também as chaves de idempotência. A migração apenas adiciona tabelas e índice, preservando os dados existentes.
+Os registros independentes atualizam a estimativa do painel, mas não entram nos ciclos de consumo medido. São persistidos no mesmo `gascost.db`; o backup JSON versão 3 inclui `odometerReadings`, e o backup completo do volume inclui também as chaves de idempotência. A migração apenas adiciona tabelas e índice, preservando os dados existentes.
 
 ### Conectar pelo ChatGPT (OAuth)
 
@@ -144,3 +144,6 @@ npm test
 - Logs estruturados registram resultado de login, alterações de conta e revogação por troca de senha, sem senhas, cookies ou tokens. Configure retenção e alertas no host conforme a operação.
 - Restrinja `.env` e cópias como `.env.old` a modo 600. Bancos e arquivos de configuração não devem entrar no Git. Caso um segredo tenha sido acessado por terceiros, restrinja o arquivo e rotacione a credencial; mudar permissão não desfaz exposição anterior.
 - Use `deploy/haproxy-gascost.cfg` como referência: IP do usuário validado apenas quando vem de redes Cloudflare, limites independentes de autenticação e MCP, e `/health` não público. Não substitua a configuração inteira de um proxy que atende outros sites.
+# Estimativa com quilometragem independente
+
+O painel usa os registros independentes de KM para atualizar a distância do ciclo aberto, somando somente os abastecimentos anteriores à leitura. Sem litros no intervalo, mostra apenas a distância. A estimativa não mede o combustível restante no tanque. Ao completar com hodômetro, o ciclo é fechado pelos abastecimentos; as leituras independentes nunca entram na média real.

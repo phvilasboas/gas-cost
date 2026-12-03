@@ -6,6 +6,39 @@ function entry(id, date, liters, amount, odometer, fullTank, time = '') {
   return { id, date, time, liters, amount, odometer, fullTank, createdAt: `${date}T12:00:00.000Z` };
 }
 
+test('KM independente estima com parciais anteriores e não altera ciclos reais', () => {
+  const entries = [entry('start','2026-01-01',50,300,1000,true),
+    entry('partial','2026-01-02',20,120,null,false),
+    entry('later','2026-01-04',10,60,null,false)];
+  const readings = [{id:'km',date:'2026-01-03',odometer:1500}];
+  const before = calculateConsumption(entries);
+  const result = calculateConsumption(entries, readings);
+  assert.equal(result.estimates.at(-1).kmPerLiter,25);
+  assert.equal(result.estimates.at(-1).liters,20);
+  assert.deepEqual(result.samples,before.samples);
+  assert.equal(result.kmPerLiter,before.kmPerLiter);
+  entries.push(entry('end','2026-01-05',20,120,1600,true));
+  const closed = calculateConsumption(entries,readings);
+  assert.deepEqual(closed.estimates,[]);
+  assert.deepEqual(closed.samples,calculateConsumption(entries).samples);
+  assert.equal(closed.kmPerLiter,12);
+});
+
+test('KM independente respeita hora, edição retroativa e mostra distância sem litros', () => {
+  const entries=[entry('start','2026-01-01',50,300,1000,true,'08:00'),
+    entry('partial','2026-01-01',20,120,null,false,'12:00')];
+  const readings=[{id:'km',date:'2026-01-01',time:'10:00',odometer:1500}];
+  let result=calculateConsumption(entries,readings);
+  assert.equal(result.estimates.at(-1).distance,500);
+  assert.equal(result.estimates.at(-1).kmPerLiter,null);
+  readings[0].time='18:00';
+  result=calculateConsumption(entries,readings);
+  assert.equal(result.estimates.at(-1).kmPerLiter,25);
+  readings[0].date='2025-12-31';
+  assert.deepEqual(calculateConsumption(entries,readings).estimates,[]);
+  assert.deepEqual(calculateConsumption([],readings).estimates,[]);
+});
+
 test('estima ciclo aberto acumulando parciais, sem alterar média medida', () => {
   const result = calculateConsumption([
     entry('start', '2026-01-01', 50, 300, 1000, true),

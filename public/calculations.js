@@ -17,8 +17,9 @@
     return compareEntriesChronologically(b, a);
   }
 
-  function calculateConsumption(entries) {
-    const ordered = [...entries].sort(compareEntriesChronologically);
+  function calculateConsumption(entries, readings = []) {
+    const ordered = [...entries.map(entry => ({ ...entry, independent: false })),
+      ...readings.map(entry => ({ ...entry, independent: true }))].sort(compareEntriesChronologically);
     const samples = [];
     let previousFull = null;
     let liters = 0;
@@ -31,13 +32,15 @@
 
     for (const entry of ordered) {
       if (!estimateAnchor) {
-        if (hasOdometer(entry)) estimateAnchor = entry;
+        if (!entry.independent && hasOdometer(entry)) estimateAnchor = entry;
       } else {
-        estimateLiters += Number(entry.liters);
-        estimateAmount += Number(entry.amount);
+        if (!entry.independent) {
+          estimateLiters += Number(entry.liters);
+          estimateAmount += Number(entry.amount);
+        }
         const distance = Number(entry.odometer) - Number(estimateAnchor.odometer);
-        if (hasOdometer(entry) && distance > 0 && estimateLiters > 0) {
-          if (entry.fullTank) {
+        if (hasOdometer(entry) && distance > 0 && (estimateLiters > 0 || entry.independent)) {
+          if (!entry.independent && entry.fullTank) {
             estimateAnchor = entry;
             estimateLiters = 0;
             estimateAmount = 0;
@@ -46,14 +49,16 @@
             estimates.push({
               entryId: entry.id, date: entry.date, distance,
               liters: estimateLiters, amount: estimateAmount,
-              kmPerLiter: distance / estimateLiters,
-              costPerKm: estimateAmount / distance,
+              kmPerLiter: estimateLiters > 0 ? distance / estimateLiters : null,
+              costPerKm: estimateLiters > 0 ? estimateAmount / distance : null,
               fromDate: estimateAnchor.date,
               startsFull: Boolean(estimateAnchor.fullTank),
             });
           }
         }
       }
+      // Leituras independentes nunca acumulam litros nem fecham ciclos medidos.
+      if (entry.independent) continue;
       if (!previousFull) {
         if (entry.fullTank && hasOdometer(entry)) previousFull = entry;
         continue;
